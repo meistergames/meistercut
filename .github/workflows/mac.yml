@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Parçaları kur (özetleri doğrulanır)
-        run: python -m pip install --no-deps --require-hashes --only-binary :all: --no-binary proxy_tools -r kurulum/mac.txt
+        run: "python -m pip install --no-deps --require-hashes --only-binary :all: --no-binary proxy_tools -r kurulum/mac.txt"
       - name: Programı paketle
         run: python -m PyInstaller --noconfirm --distpath dist --workpath build kurulum/MeisterCut.spec
       - name: Kurulum dosyasını hazırla
