@@ -323,7 +323,7 @@ export async function filmYap(klipler, t, muzik, bildir) {
         if (a > 0 && yz[0]) ciz.yazi(yz[0], a); else if (k > 0 && yz[1] && plan.length > 1) ciz.yazi(yz[1], k) }
       await vs.add(f / FPS, 1 / FPS)
       if (as && (f % FPS === FPS - 1 || f === toplam - 1)) { const h = Math.min(ses.length, Math.round((f + 1) / FPS * 48000)); if (h > sesK) { const b = new AudioBuffer({ length: h - sesK, numberOfChannels: 2, sampleRate: 48000 }); for (let c = 0; c < 2; c++) b.copyToChannel(ses.getChannelData(c).subarray(sesK, h), c); await as.add(b); sesK = h } }
-      if (f % 10 === 0) { const g = (performance.now() - bas) / 1000, kal = f > 60 ? g / f * (toplam - f) : null; bildir(.03 + .96 * f / toplam, 'Video oluşturuluyor', kal); if (f % 30 === 0) await new Promise(r => setTimeout(r)) }
+      if (f % 10 === 0) { const g = (performance.now() - bas) / 1000, kal = f > 60 ? g / f * (toplam - f) : null; bildir(.03 + .96 * f / toplam, 'Video oluşturuluyor', kal, ciz.c); if (f % 30 === 0) await new Promise(r => setTimeout(r)) }
     }
     bildir(.99, 'Dosya tamamlanıyor'); await cikti.finalize()
     return { blob: bitir(), sure: toplam / FPS, sahne: plan.length, W, H, kodek, hiz: toplam / ((performance.now() - bas) / 1000), plan }
