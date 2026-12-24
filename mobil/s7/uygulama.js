@@ -49,7 +49,7 @@ function tazele(ses = true, bas) { if (!oyn) return; oyn.kur(film(), bas); if (s
 /* ---------- Giriş ---------- */
 let vit = null
 async function vitrin() {
-  const c = $('#vit canvas'); try { await yaziHazirla(); const k = await vitrinKlip(); if (klip.length || $('#giris').hidden) return; vit = new Oynatici(c, 540, 960); let n = 0
+  const c = $('#vit canvas'); try { await yaziHazirla(); const k = await vitrinKlip(), ab = c.parentNode.style; if (!ab.backgroundImage) { ab.backgroundImage = `url(${URL.createObjectURL(k[2].dosya)})`; ab.backgroundSize = 'cover' } if (klip.length || $('#giris').hidden) return; vit = new Oynatici(c, 540, 960); let n = 0
     const kur = () => { const [s, z, isim, tarih] = VITRIN[n++ % VITRIN.length], t = STILLER[s], F = elleKur(z.map((i, j) => ({ k: k[i], bas: 0, sn: j ? .9 : 4.1, gecis: t.gecisler[0], ses: 0 }))); vit.kur({ ...F, solma: false, t: { renk: t.renk, efekt: t.efekt, isim, tarih, yaziStil: t.yaziStil, vurgu: t.vurgu } }, 0) }
     kur(); const az = matchMedia('(prefers-reduced-motion:reduce)').matches; if (az) return vit.git(2.4); vit.oynuyor = true; vit.saat(); vit.kare = f => { if (f >= vit.F.toplam - 3) kur() } } catch (h) { console.warn(h) }
 }

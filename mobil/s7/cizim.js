@@ -142,8 +142,8 @@ export function kareCiz(c, F, f, acik) {
   if (acik.length > 1) { const s = acik[1].s; (GECIS[s.gecis] || GECIS.yumusak)(c, acik[0], acik[1], kis((f - s.f0 + 1) / (s.T + 1), 0, 1), kar) } else if (acik[0]) c.katman(acik[0], 1, kar)
   parcacik(c, e, sn, top); doku(c, e, sn)
   if (t.isim || t.tarih) {
-    const s1 = Math.min(4.4, top * .3), bas = sn - .35, kal = s1 - sn, son = top - sn, u = Math.min(3.6, top * .2)
-    if (bas >= 0 && kal > 0 && top > s1 + 1) yaz(c, t, bas, kal, false); else if (top > 9 && son < u && son > 0) yaz(c, t, u - son, son - .15, true)
+    const s1 = Math.min(4.4, top < 8 ? top * .85 : top * .3), bas = sn - .35, kal = s1 - sn, son = top - sn, u = Math.min(3.6, top * .2)
+    if (bas >= 0 && kal > 0 && top > s1 + .3) yaz(c, t, bas, kal, false); else if (top > 9 && son < u && son > 0) yaz(c, t, u - son, son - .15, true)
   }
 }
 function yaz(c, t, bas, kal, son) {
