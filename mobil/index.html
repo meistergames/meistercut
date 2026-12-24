@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>MeisterCut Mobil</title>
+<meta name="description" content="Çekimlerinden otomatik video. Her şey telefonunda olur, hiçbir görüntü yüklenmez.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-U7OnnhDyNlNeF0ApiA+dsnRS0w7J2FXyfcl/44PM7RY=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#212121"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="simge-192.png"><link rel="apple-touch-icon" href="apple.png">
+<script type="importmap">{"imports":{"mediabunny":"./kutuphane/mediabunny.min.mjs","@mediabunny/aac-encoder":"./kutuphane/mediabunny-aac-encoder.min.mjs"}}</script>
+<style>
+@font-face{font-family:Yazi;src:url(baslik.woff2)}@font-face{font-family:Tarih;src:url(tarih.woff2);font-weight:300 700}
+:root{--z:#212121;--y:#303030;--k:#4d4d4d;--m:#f3f1ed;--s:#bdbab4;--v:#f2b84b;--h:#ff9d88}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--z);color:var(--m);font:16px/1.5 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:auto;padding:max(18px,env(safe-area-inset-top)) 18px 150px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:22px}header img{width:44px}h1{font:400 38px/1 Yazi,serif;margin:0}
+h2{font-size:18px;margin:30px 0 8px;font-weight:650}p{margin:0 0 10px}.a{color:var(--s);font-size:15px}
+button,input,label{font:inherit;color:inherit}button,.dug{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:8px 16px;border:1px solid #757575;border-radius:8px;background:var(--y);cursor:pointer}
+.ana{background:var(--v);border-color:var(--v);color:#221a08;font-weight:650;width:100%;min-height:54px;font-size:17px}button:disabled{opacity:.45}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}input[type=text]{width:100%;min-height:48px;background:var(--y);border:1px solid #757575;border-radius:8px;padding:8px 12px;margin-top:8px}::placeholder{color:#aaa7a1}
+:focus-visible,label:has(:focus-visible){outline:3px solid var(--v);outline-offset:2px}
+#izg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0}
+#izg button{padding:0;aspect-ratio:1;overflow:hidden;position:relative;border-radius:6px;min-height:0;border-color:var(--k)}#izg img{width:100%;height:100%;object-fit:cover}
+#izg span{position:absolute;left:4px;bottom:3px;background:#000b;font-size:13px;line-height:1.3;padding:1px 5px;border-radius:3px}#izg .sec{outline:3px solid var(--v)}
+.sat{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.op{display:flex;flex-wrap:wrap;gap:8px}.op label,.dug{position:relative}.op label{border:1px solid #757575;border-radius:8px;background:var(--y);min-height:46px;padding:9px 14px;cursor:pointer}.op input{position:absolute;opacity:0;pointer-events:none}
+.op label:has(:checked){border-color:var(--v);box-shadow:inset 0 0 0 1px var(--v);background:#443a24}
+#renk{display:flex;overflow-x:auto;gap:8px;margin:0 -18px;padding:3px 18px 8px;scroll-snap-type:x proximity}#renk .op{display:contents}#renk label{flex:0 0 132px;padding:0;overflow:hidden;scroll-snap-align:center}#renk img{display:block;width:100%;height:150px;object-fit:cover}#renk b{display:block;padding:8px 10px;font-weight:500}
+#alt{position:fixed;inset:auto 0 0;background:#191919;border-top:1px solid var(--k);padding:12px 18px calc(12px + env(safe-area-inset-bottom))}#alt>div{max-width:604px;margin:auto}
+progress{width:100%;height:8px;accent-color:var(--v);margin:6px 0}.hata{color:var(--h)}video{width:100%;max-height:70vh;background:#000;border-radius:8px;margin:8px 0}
+</style></head><body><main>
+<header><img src="simge-192.png" alt=""><h1>MeisterCut</h1></header>
+<p>Çekimlerini seç, birkaç soruya cevap ver, videon hazır olsun. Görüntülerin telefonundan çıkmaz.</p>
+<p id="uyari" class="hata" hidden></p>
+<h2>Çekimler</h2><div class="sat"><label class="dug">Video ve fotoğraf seç<input type="file" id="dosya" multiple accept="video/*,image/*"></label><span id="say" class="a" role="status">Sırayı sonra değiştirebilirsin.</span></div>
+<div id="izg"></div><div class="sat" id="duz" hidden><button id="sol">Öne al</button><button id="sag">Arkaya al</button><button id="sil">Çıkar</button></div>
+<h2>Müzik</h2><div class="sat"><label class="dug">Müzik seç<input type="file" id="muz" accept="audio/*,video/*,.mp3,.m4a,.wav"></label><button id="muzSil" hidden>Kaldır</button></div><p class="a" id="muzAd" role="status" style="margin-top:8px">Kesmeler müziğin ritmine oturur. Bir videonun sesini de kullanabilirsin.</p>
+<h2>Renkler nasıl olsun?</h2><div id="renk"></div><div id="sorular"></div>
+<section id="son" hidden><h2>Videon hazır</h2><video id="vid" controls playsinline></video><p id="bilgi" class="a"></p><button class="ana" id="paylas">Kaydet veya paylaş</button><a id="indir" class="dug" style="width:100%;margin-top:8px;color:inherit;text-decoration:none">Dosya olarak indir</a></section>
+</main><div id="alt"><div><div id="ilerle" hidden role="status"><span id="asama"></span><progress id="cub" max="1"></progress><p class="a">Bu sayfa açık ve ekran açık kalsın.</p></div><p id="mesaj" class="hata" hidden></p><button class="ana" id="basla" disabled>Videoyu hazırla</button><button id="dur" hidden style="width:100%">Durdur</button></div></div>
+<script type="module" src="uygulama.js"></script></body></html>
