@@ -1,6 +1,6 @@
 import { incele, muzikAc, vuruslar, tepeler, kareAl } from './analiz.js'
 import { kartRenk, kis } from './renk.js'
-import { FPS, planla, elleKur, ritmeOturt, enUzun, EN_AZ } from './plan.js'
+import { FPS, planla, elleKur, ritmeOturt, enUzun, EN_AZ, enIyi, bumVar, bumSn } from './plan.js'
 import { sesYap, CanliSes } from './ses.js'
 import { Oynatici } from './oynatici.js'
 import { kaydet, kontrol, bak } from './film.js'
@@ -92,13 +92,13 @@ function kareGeldi(f) { if (!elde) { $('#zk').scrollLeft = f / FPS * PX } const 
 let kareNo = 0
 function zaman() {
   const F = oyn.F, bas = i => F.plan[i].f0, son = i => F.plan[i + 1]?.f0 ?? F.toplam
-  $('#zs').replaceChildren(...sahne.map((s, i) => { const b = E('button', { className: secili === i ? 's' : '', ariaLabel: `${i + 1}. sahne, ${ond(s.sn)} saniye`, onclick: () => sahneSec(i) }); b.dataset.s = ond(s.sn); b.style.width = `${(son(i) - bas(i)) / FPS * PX}px`; b.style.backgroundImage = `url(${s.resim || s.k.kucuk})`; return b }))
+  $('#zs').replaceChildren(...sahne.map((s, i) => { const b = E('button', { className: secili === i ? 's' : '', ariaLabel: `${i + 1}. sahne, ${ond(s.sn)} saniye`, onclick: () => sahneSec(i) }); b.dataset.s = ond(s.sn); if (s.bum) b.append(E('i', {}, I('bumerang', 15))); b.style.width = `${(son(i) - bas(i)) / FPS * PX}px`; b.style.backgroundImage = `url(${s.resim || s.k.kucuk})`; return b }))
   const m = $('#zm'), w = Math.min(8000, Math.round(F.toplam / FPS * PX)), c = $('#zm canvas'), t = muzikVeri?.tepe; m.style.width = w + 'px'; m.className = arac === 'muzik' ? 's' : ''; c.width = w; const x = c.getContext('2d'); x.fillStyle = '#2850c855'
   if (t) for (let i = 0; i < w; i += 4) { const h = Math.max(2, (t[Math.floor((i / PX + S.muzikBas) * 20) % t.length] || 0) * Math.min(1.2, S.muzikSes) * 28); x.fillRect(i, 18 - h / 2, 2.4, h) }
   const p = MUZIKLER.find(x => x[0] === S.parca); $('#zm span').replaceChildren(I('muzik', 13), kendi ? kendi.ad : p ? p[1] : 'Müzik ekle'); kareler()
 }
 $('#zm').onclick = () => { secili = null; arac = 'muzik'; zaman(); araclar(); panel() }
-async function kareler() { const n = ++kareNo; await new Promise(r => setTimeout(r, 900)); for (const s of [...sahne]) { if (n !== kareNo || !oyn) return; if (s.resim) continue; if (oyn.oynuyor) { await new Promise(r => setTimeout(r, 400)); if (n !== kareNo) return } try { s.resim = await kareAl(s.k, s.bas + s.sn / 2) } catch { s.resim = s.k.kucuk } const b = $('#zs').children[sahne.indexOf(s)]; if (b && n === kareNo) b.style.backgroundImage = `url(${s.resim})` } }
+async function kareler() { const n = ++kareNo; await new Promise(r => setTimeout(r, 900)); for (const s of [...sahne]) { if (n !== kareNo || !oyn) return; if (s.resim) continue; if (oyn.oynuyor) { await new Promise(r => setTimeout(r, 400)); if (n !== kareNo) return } try { s.resim = await kareAl(s.k, s.bas + (s.bum ? bumSn(s.k) : s.sn) / 2) } catch { s.resim = s.k.kucuk } const b = $('#zs').children[sahne.indexOf(s)]; if (b && n === kareNo) b.style.backgroundImage = `url(${s.resim})` } }
 function sahneSec(i) { if (secili === i) secili = null; else { secili = i; oyn.dur(); const p = oyn.F.plan[i]; if (oyn.f < p.f0 || oyn.f >= p.f0 + p.N) oyn.git((p.f0 + p.T) / FPS + .05) } elde = false; zaman(); araclar(); panel() }
 
 /** Müzik yalnızca buradan değişir: eskisi hemen susar, yenisi hazır olunca film baştan başlar */
@@ -145,10 +145,14 @@ const PANEL = {
 function sahnePaneli() {
   const i = secili, s = sahne[i], foto = s.k.tur === 'foto', uz = enUzun(s), d = (k, a, f, kap) => E('button', { className: 'd', onclick: f, disabled: !!kap }, I(k, 18), a), ok = () => { elle = true; tazele() }
   const tasi = y => isleme(() => { sahne.splice(i, 1); sahne.splice(i + y, 0, s); secili = i + y; ok(); oyn.git(oyn.F.plan[secili].f0 / FPS + .3); panel() })
-  return [E('div', { className: 'bas' }, E('h2', { textContent: `${i + 1}. sahne` }), E('button', { className: 'd', style: 'min-height:34px;padding:0 13px;font-size:14px', textContent: 'Tamam', onclick: () => sahneSec(i) })), E('div', { className: 'ic', style: 'padding-top:4px' },
-    surgu('Süre', EN_AZ, Math.max(EN_AZ + .1, Math.min(12, Math.floor(uz * 10) / 10)), .1, Math.min(s.sn, uz), v => { s.sn = v; if (!foto) s.bas = Math.min(s.bas, Math.max(0, s.k.sure - v - .05)) }, x => ond(x) + ' sn', () => { s.resim = null; ok(); panel() }),
-    ...(!foto && s.k.sure - s.sn > .3 ? [surgu('Hangi an', 0, Math.floor((s.k.sure - s.sn - .05) * 10) / 10, .1, s.bas, v => { s.bas = v; oyn.dur(); oyn.kur(film(), Math.min(oyn.F.plan[i].f0 + oyn.F.plan[i].T + 1, oyn.F.toplam - 1)) }, x => ond(x) + ' sn', () => { s.resim = null; ok() })] : []),
-    ...(s.k.ses ? [surgu('Ses', 0, 2, .1, s.ses, v => { s.ses = v }, yz, ok)] : []),
+  const bum = E('button', { className: 'd' + (s.bum ? ' k' : ''), style: 'min-height:34px;padding:0 13px;font-size:14px;gap:6px;margin-left:auto', onclick: () => isleme(() => {
+    if (s.bum = !s.bum) { s.bas = enIyi(s.k, s.bas, Math.min(s.bas + s.sn, s.k.sure - .05), bumSn(s.k)); s.sn = Math.max(s.sn, 1.8) } else { s.sn = Math.min(s.sn, enUzun(s)); s.bas = Math.min(s.bas, Math.max(0, s.k.sure - s.sn - .05)) }
+    s.resim = null; ok(); panel(); oyn.git(oyn.F.plan[i].f0 / FPS); oyn.oynat() }) }, I('bumerang', 18), 'Bumerang'); bum.ariaPressed = !!s.bum
+  const pay = s.bum ? bumSn(s.k) : s.sn
+  return [E('div', { className: 'bas' }, E('h2', { textContent: `${i + 1}. sahne` }), ...(bumVar(s.k) ? [bum] : []), E('button', { className: 'd', style: 'min-height:34px;padding:0 13px;font-size:14px', textContent: 'Tamam', onclick: () => sahneSec(i) })), E('div', { className: 'ic', style: 'padding-top:4px' },
+    surgu('Süre', EN_AZ, Math.max(EN_AZ + .1, Math.min(12, Math.floor(uz * 10) / 10)), .1, Math.min(s.sn, uz), v => { s.sn = v; if (!foto && !s.bum) s.bas = Math.min(s.bas, Math.max(0, s.k.sure - v - .05)) }, x => ond(x) + ' sn', () => { s.resim = null; ok(); panel() }),
+    ...(!foto && s.k.sure - pay > .3 ? [surgu('Hangi an', 0, Math.floor((s.k.sure - pay - .05) * 10) / 10, .1, s.bas, v => { s.bas = v; oyn.dur(); oyn.kur(film(), Math.min(oyn.F.plan[i].f0 + oyn.F.plan[i].T + 1, oyn.F.toplam - 1)) }, x => ond(x) + ' sn', () => { s.resim = null; ok() })] : []),
+    ...(s.k.ses && !s.bum ? [surgu('Ses', 0, 2, .1, s.ses, v => { s.ses = v }, yz, ok)] : []),
     ...(i ? [E('p', { className: 'et', style: 'margin-top:6px', textContent: 'Bu sahneye geçiş' }), cipler(Object.entries(GECISLER), s.gecis, v => isleme(() => { s.gecis = v; ok(); oyn.git(Math.max(0, oyn.F.plan[i].f0 / FPS - .8)); oyn.oynat() }))] : []),
     E('div', { className: 'hz' }, d('sol', 'Öne', () => tasi(-1), !i), d('sag', 'Arkaya', () => tasi(1), i === sahne.length - 1), d('sil', 'Sil', () => isleme(() => { sahne.splice(i, 1); secili = null; ok(); araclar(); panel() }), sahne.length < 2)))]
 }

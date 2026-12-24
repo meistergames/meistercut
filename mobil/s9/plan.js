@@ -3,7 +3,7 @@ export const FPS = 30
 export const SURE = { yumusak: .45, siyah: .8, beyaz: .4, isik: .6, kaydir: .45, savur: .4, yakinlas: .45 }
 /* ---------- Plan ---------- */
 /** [p0,p1] aralığında L saniyelik en iyi anın başlangıcı */
-function enIyi(k, p0, p1, L) {
+export function enIyi(k, p0, p1, L) {
   let en = -1e9, y = p0; const son = Math.max(p0, p1 - L)
   for (let s = p0; s <= son + 1e-6; s += Math.max(.1, (son - p0) / 16)) { let t = 0, n = 0; for (let i = Math.floor(s / k.adim); i <= Math.min(k.puan.length - 1, Math.floor((s + L) / k.adim)); i++) { t += k.puan[i]; n++ } if (n && t / n > en + 1e-6) { en = t / n; y = s } }
   return y
@@ -34,17 +34,25 @@ export function planla(klipler, t, vurus) {
   return sahnelere(plan)
 }
 
+/* ---------- Bumerang ---------- */
+/** Kısa bir an ileri geri oynar. Saniyede 20 kare alınıp 30'da oynatılır, hareket biraz hızlanır. */
+export const bumSn = k => Math.min(.9, k.sure - .1)
+export const bumKare = k => Math.round(bumSn(k) * 20)
+export const bumVar = k => k.tur !== 'foto' && bumKare(k) >= 6
+/** Sahnenin i. karesinde kaçıncı kare görünür: 0 1 2 3 2 1 0 1 ... */
+export const bumSira = (i, n) => { const p = 2 * n - 2, a = i % p; return a < n ? a : p - a }
+
 /* ---------- Elle rötuş ---------- */
 /** Plan -> düzenlenebilir sahneler */
 const sahnelere = plan => plan.map((s, i) => ({ k: s.k, bas: s.bas, sn: ((plan[i + 1]?.f0 ?? s.f0 + s.N) - s.f0) / FPS, gecis: s.gecis, ses: s.ses }))
 export const EN_AZ = .7
-export const enUzun = s => s.k.tur === 'foto' ? 12 : Math.max(EN_AZ, s.k.sure - .1)
+export const enUzun = s => s.k.tur === 'foto' || s.bum ? 12 : Math.max(EN_AZ, s.k.sure - .1)
 /** Düzenlenmiş sahneler -> plan */
 export function elleKur(l) {
   const D = l.map(s => Math.round(kis(s.sn, EN_AZ, enUzun(s)) * FPS)), T = l.map((s, i) => !i || s.gecis === 'kesme' ? 0 : Math.max(2, Math.floor(Math.min((SURE[s.gecis] ?? .45) * FPS, D[i] / 2.5, D[i - 1] / 2.5)))), plan = []; let f0 = 0
-  l.forEach((s, i) => { let ek = T[i + 1] || 0; const kalan = s.k.tur === 'foto' ? 1e9 : Math.floor((s.k.sure - .05) * FPS)
+  l.forEach((s, i) => { let ek = T[i + 1] || 0; const kalan = s.k.tur === 'foto' || s.bum ? 1e9 : Math.floor((s.k.sure - .05) * FPS)
     if (D[i] + ek > kalan) { ek = Math.max(0, kalan - D[i]); if (ek < 2) ek = 0; if (i + 1 < l.length) T[i + 1] = ek }
-    const N = D[i] + ek; plan.push({ k: s.k, bas: s.k.tur === 'foto' ? 0 : kis(s.bas, 0, Math.max(0, s.k.sure - N / FPS - .05)), N, f0, T: T[i], gecis: s.gecis, ses: s.ses }); f0 += D[i] })
+    const N = D[i] + ek; plan.push({ k: s.k, bas: s.k.tur === 'foto' ? 0 : kis(s.bas, 0, Math.max(0, s.k.sure - (s.bum ? bumSn(s.k) : N / FPS) - .05)), N, f0, T: T[i], gecis: s.gecis, ses: s.bum ? 0 : s.ses, bum: s.bum }); f0 += D[i] })
   return { plan, toplam: f0 }
 }
 /** Kesmeleri müziğin en yakın vuruşuna çeker */

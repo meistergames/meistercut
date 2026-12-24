@@ -2,7 +2,7 @@
 import { CanvasSink, VideoSampleSink } from 'mediabunny'
 import { lut, kis } from './renk.js'
 import { girdi, Hata } from './analiz.js'
-import { FPS } from './plan.js'
+import { bumKare, bumSira, FPS } from './plan.js'
 import { yaziCiz, yaziBitti } from './yazi.js'
 
 const VS = `#version 300 es
@@ -113,6 +113,22 @@ export async function sahneAc(s, ciz, renk, no, canli) {
     y.foto = true; y.kare = async () => {}; y.kapat = async () => bosalt(); return y
   }
   const g = girdi(k.dosya), v = await g.getPrimaryVideoTrack(), ph = H, pw = dar ? Math.round(H * r / 2) * 2 : W
+  if (s.bum) {
+    // Kareler bir kez çözülür. Kayıtta tam boy kareler belleği doldurmasın diye sıkıştırılmış tutulur.
+    const n = bumKare(k), al = [], kare = Array.from({ length: n }, () => new Promise(r => al.push(r))), sir = document.createElement('canvas'), x = sir.getContext('2d', { alpha: false }); sir.width = pw; sir.height = ph; let gorunen = -1
+    const oku = (async () => {
+      const it = new CanvasSink(v, { width: pw, height: ph, fit: 'cover', poolSize: 2 }).canvasesAtTimestamps(Array.from({ length: n }, (_, i) => k.bas0 + s.bas + i / 20)); let i = 0, son = null
+      try { for await (const q of it) { if (kapali) break; if (q) { if (canli) { son = document.createElement('canvas'); son.width = pw; son.height = ph; son.getContext('2d', { alpha: false }).drawImage(q.canvas, 0, 0) } else { x.drawImage(q.canvas, 0, 0); gorunen = -1; son = await new Promise(r => sir.toBlob(r, 'image/jpeg', .96)) } } al[i++](son) } } catch (h) { console.warn(h) }
+      while (i < n) al[i++](son)
+    })()
+    y.kare = async i => {
+      const j = bumSira(i, n); if (j === gorunen) return; const b = await kare[j]; if (!canli) await oku; if (kapali) return
+      if (!b) throw new Hata(`${k.ad} okunurken sorun çıktı.`)
+      if (canli) ciz.yukle(y.doku, b, dar); else { const m = await createImageBitmap(b); x.drawImage(m, 0, 0); m.close(); ciz.yukle(y.doku, sir, dar) } gorunen = j
+    }
+    y.kapat = async () => { bosalt(); await oku; g.dispose(); for (const p of kare) { const b = await p; if (b instanceof HTMLCanvasElement) b.width = 1 } sir.width = 1 }
+    return y
+  }
   if (canli) {
     const sink = new VideoSampleSink(v), c = document.createElement('canvas'); c.width = pw; c.height = ph; const x = c.getContext('2d', { alpha: false }); let it = null, sim = null, son = null, sonra = null
     const birak = async () => { sonra?.close(); sonra = son = null; try { await it?.return() } catch {} it = null }
