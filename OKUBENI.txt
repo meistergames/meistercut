@@ -5,6 +5,12 @@ MeisterCut-Kurulum.exe dosyasına çift tıkla. Yönetici izni ve internet gerek
 Windows "bilinmeyen yayıncı" uyarısı verirse: Ek bilgi > Yine de çalıştır.
 Güncelleme: yeni kurulum dosyasını çalıştır, kayıtlı tariflerin kalır.
 
+KURULUM (Mac: Apple işlemcili M1 ve üstü, macOS 14 ve üstü)
+1. MeisterCut-Mac.dmg dosyasını aç, MeisterCut simgesini Applications (Uygulamalar) klasörüne sürükle.
+2. MeisterCut'ı aç. Mac ilk seferde engellerse uyarıyı kapat, Sistem Ayarları > Gizlilik ve Güvenlik
+   bölümünde en alta in, MeisterCut için "Yine de Aç"a bas. Bu yalnızca bir kez gerekir.
+3. Klasör izni sorulursa "İzin Ver"e bas; program çekimleri ancak böyle okuyabilir.
+
 GÜVENLİK
 - Fotoğraf ve videolar bilgisayardan çıkmaz; program internete bağlanmaz.
 - Orijinaller yalnızca okunur, sonuç ayrı bir klasöre yazılır.

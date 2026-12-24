@@ -4,8 +4,9 @@ from pathlib import Path
 
 SURUM = "1.0.0"
 PAKET = getattr(sys, "frozen", False)
+MAC = sys.platform == "darwin"
 KOK = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
-VERI = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "MeisterCut"
+VERI = (Path.home() / "Library/Application Support" if MAC else Path(os.environ.get("APPDATA") or Path.home() / ".config")) / "MeisterCut"
 VERI.mkdir(parents=True, exist_ok=True)
 if PAKET:
     os.environ.pop("IMAGEIO_FFMPEG_EXE", None)   # yalnızca paketteki ffmpeg kullanılır
@@ -27,6 +28,45 @@ nabiz = dict(son=time.time())
 BASLIK = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
           "Content-Security-Policy": f"default-src 'none'; script-src 'nonce-{NONCE}'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
                                      "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}
+
+
+mac_pencere = None
+
+
+def mac_secici(tur):
+    import webview
+    f = {"muzik": ("Müzik (*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg)",),
+         "ornek": ("Video veya fotoğraf (*.mp4;*.mov;*.m4v;*.mkv;*.avi;*.webm;*.jpg;*.jpeg;*.png;*.tif;*.tiff;*.heic)",)}
+    if tur == "klasor":
+        return list(mac_pencere.create_file_dialog(webview.FileDialog.FOLDER) or [])
+    return list(mac_pencere.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=tur == "muzik", file_types=f[tur]) or [])
+
+
+def mac_ana(adres, rapor=None):
+    """Mac'te kendi penceresi. İş sürerken kapatılırsa pencere yalnızca küçülür."""
+    global mac_pencere
+    import webview
+    w = mac_pencere = webview.create_window("MeisterCut", adres, width=1180, height=900, min_size=(420, 600), text_select=True)
+
+    def kapanirken():
+        if durum["calisiyor"]:
+            w.minimize()
+            return False
+    w.events.closing += kapanirken
+
+    def dene():
+        son = "pencere yüklenmedi"
+        try:
+            for _ in range(40):
+                time.sleep(1)
+                n = w.evaluate_js("document.querySelectorAll('input[name=renk]').length")
+                if n == 7:
+                    son = "PENCERE TAMAM"; break
+                son = f"soru sayısı: {n}"
+        except BaseException:
+            son = traceback.format_exc()
+        Path(rapor).write_text(son, "utf8"); w.destroy()
+    webview.start(dene if rapor else None)
 
 
 def secici(tur, hedef):
@@ -102,6 +142,8 @@ def tarif_yolu(ad):
 
 def api(yol, g):
     if yol == "sec":
+        if mac_pencere:
+            return dict(yollar=mac_secici(g["tur"]))
         with tempfile.TemporaryDirectory() as t:
             h = Path(t) / "secim.json"
             subprocess.run([sys.executable, *([] if PAKET else [__file__]), "--sec", g["tur"], str(h)])
@@ -231,7 +273,7 @@ def acik_olan():
 
 
 def ana():
-    eski = acik_olan()
+    eski = None if MAC else acik_olan()   # Mac ikinci kopyayı kendisi engeller
     if eski:
         pencere(eski); return
     s = ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("PORT", 0))), Istek)
@@ -241,6 +283,9 @@ def ana():
     threading.Thread(target=s.serve_forever, daemon=True).start()
     if "--sessiz" in sys.argv:
         threading.Event().wait()
+    if MAC:
+        mac_ana(adres, sys.argv[2] if sys.argv[1:2] == ["--pencere-dene"] else None)
+        KAPI.unlink(missing_ok=True); os._exit(0)
     p = pencere(adres)
     nabiz["son"] = time.time()
     try:   # Pencere kapanınca program da kapanır; süren iş varsa önce onu bitirir
@@ -294,7 +339,8 @@ def deneme(rapor):
                     ac.open(urllib.request.Request(a + "api/durum", b"{}", bas)); raise AssertionError("izinsiz istek kabul edildi")
                 except urllib.error.HTTPError as e:
                     assert e.code == 403
-            import tkinter; tkinter.Tcl()
+            if not MAC:
+                import tkinter; tkinter.Tcl()
             import rawpy
             son.append("TAMAM")
     except BaseException:
