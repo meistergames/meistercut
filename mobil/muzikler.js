@@ -1,5 +1,9 @@
 // [dosya, ad, tür, besteci, saniye] Kaynak ve lisanslar: muzik/KAYNAKLAR.txt
 export const MUZIKLER = [
+  ["ozel-dogum", "İyi ki Doğdun", "Özel günler", "Geleneksel", 89],
+  ["ozel-dugun", "Kanon (düğün)", "Özel günler", "Pachelbel", 98],
+  ["ozel-bebek", "Ninni (bebek)", "Özel günler", "Brahms", 110],
+  ["ozel-yilbasi", "Jingle Bells (yılbaşı)", "Özel günler", "Pierpont", 111],
   ["daisy", "Daisy", "Romantik", "Kistol", 128],
   ["etirwer", "Etirwer (gitar)", "Romantik", "Kistol", 130],
   ["letter", "Letter", "Romantik", "GillesK", 105],

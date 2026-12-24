@@ -19,3 +19,10 @@ New Sunrise (orkestra) - nene - https://opengameart.org/content/new-sunrise - li
 All the Fight Left - Holizna - https://opengameart.org/content/all-the-fight-left - lisans: CC0
 Across the Stars - Indieteur - https://opengameart.org/content/across-the-stars - lisans: CC0
 Midnight Drive (synthwave) - congusbongus - https://opengameart.org/content/midnight-drive - lisans: CC0
+
+MeisterCut düzenlemeleri (melodiler kamu malı, düzenleme ve kayıt MeisterCut için yapıldı):
+İyi ki Doğdun - Patty ve Mildred Hill, 1893
+Kanon - Johann Pachelbel, yaklaşık 1680
+Ninni - Johannes Brahms, op. 49 no. 4, 1868
+Jingle Bells - James Lord Pierpont, 1857
+Çalgı sesleri: FluidR3 GM (Frank Wen, MIT), https://github.com/gleitz/midi-js-soundfonts
