@@ -152,7 +152,7 @@ export function planla(klipler, t, vurus) {
   const adet = klipler.map(() => 1), tavan = klipler.map((k, i) => k.tur === 'foto' ? 1 : Math.max(1, Math.floor((k.sure - .1) / (i || !t.yaziVar ? sahne + .4 : Math.max(sahne, 3.6) + .4))))
   for (let q = klipler.length; q < n; q++) { let y = -1; klipler.forEach((k, i) => { if (adet[i] < tavan[i] && (y < 0 || k.sure / (adet[i] + 1) > klipler[y].sure / (adet[y] + 1))) y = i }); if (y < 0) break; adet[y]++ }
   klipler.forEach((k, i) => { for (let j = 0; j < adet[i]; j++) aday.push({ k, p0: k.tur === 'foto' ? 0 : (k.sure - .05) * j / adet[i], p1: k.tur === 'foto' ? 1e9 : (k.sure - .05) * (j + 1) / adet[i] }) })
-  const T = t.gecis === 'kesme' ? 0 : Math.round(Math.min(t.gecis === 'siyah' ? .7 : .4, sahne / 4) * FPS), plan = []
+  const T = t.gecis === 'kesme' ? 0 : Math.round(Math.min(GECIS[t.gecis]?.[0] ?? .45, sahne / 4) * FPS), plan = []
   let kare = 0; const hedef = Math.round(t.sure * FPS)
   for (let i = 0; i < aday.length && (kare < hedef - sahne * FPS * .3 || !i); i++) {
     const { k, p0, p1 } = aday[i], zaman = kare / FPS, son = i === aday.length - 1
@@ -207,12 +207,31 @@ async function sesYap({ plan, T, toplam }, t, muzik) {
 const VS = `#version 300 es
 in vec2 p;out vec2 u;void main(){u=p*.5+.5;u.y=1.-u.y;gl_Position=vec4(p,0,1);}`
 const FS = `#version 300 es
-precision highp float;precision highp sampler3D;in vec2 u;out vec4 o;uniform sampler2D t;uniform sampler3D l;uniform vec2 b,m;uniform float z,a,k,mod_,ek;
+precision highp float;precision highp sampler3D;in vec2 u;out vec4 o;uniform sampler2D t;uniform sampler3D l;uniform vec2 b,m,ky,bl;uniform float z,a,k,mod_,ek,zm,ay,mk,mq,or;
+vec3 al(vec2 u){vec2 q=(u-.5)/(b*z)+m;
+if(q.x<0.||q.x>1.||q.y<0.||q.y>1.){vec2 r=(u-.5)/(b/min(b.x,b.y)*1.05)+.5;vec3 c=vec3(0);for(int i=0;i<12;i++){float f=float(i)*.5236;c+=textureLod(t,clamp(r+vec2(cos(f),sin(f))*(i%2==0?.05:.025),0.,1.),5.).rgb;}return c/12.*.55;}
+return texture(t,q).rgb;}
+vec2 ayna(vec2 v){return 1.-abs(mod(v,2.)-1.);}
 void main(){if(mod_>.5){vec4 c=texture(t,u);o=vec4(c.rgb,c.a*a);return;}
-vec2 q=(u-.5)/(b*z)+m;vec3 c;
-if(q.x<0.||q.x>1.||q.y<0.||q.y>1.){float s=max(b.x,b.y);vec2 r=(u-.5)/(b/min(b.x,b.y)*1.05)+.5;c=vec3(0);for(int i=0;i<12;i++){float f=float(i)*.5236;c+=textureLod(t,clamp(r+vec2(cos(f),sin(f))*(i%2==0?.05:.025),0.,1.),5.).rgb;}c=c/12.*.55;}
-else c=texture(t,q).rgb;
-c=texture(l,c*(32./33.)+.5/33.).rgb;o=vec4(mix(vec3(ek),c,k),a);}`
+vec2 v=(u-.5)/zm+.5-ky;if(ay<.5&&(v.x<0.||v.x>1.||v.y<0.||v.y>1.))discard;
+vec3 c=vec3(0);if(dot(bl,bl)>1e-6){float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.99,78.23)))*43758.5);for(int i=0;i<20;i++)c+=al(ayna(v+bl*((float(i)+j)/20.-.5)));c/=20.;}else c=al(ay>.5?ayna(v):v);
+float s=1.;if(mk>1.5)s=1.-smoothstep(mq-.05,mq,length((u-.5)*vec2(or,1.))/length(vec2(or,1.)*.5));else if(mk>.5)s=1.-smoothstep(mq*1.2-.2,mq*1.2,u.x*.8+u.y*.2);
+c=texture(l,c*(32./33.)+.5/33.).rgb;o=vec4(mix(vec3(ek),c,k),a*s);}`
+
+/* Geçişler: q 0->1 arası ilerleme; c.katman(sahne, saydamlık, ışık, ek renk, {kaydırma, yakınlık, bulanıklık, maske}) */
+const yum = q => q * q * (3 - 2 * q)
+const GECIS = {
+  yumusak: [.4, (c, A, B, q, i) => { c.katman(A, 1, i); c.katman(B, q, i) }],
+  siyah: [.7, (c, A, B, q, i) => q < .5 ? c.katman(A, 1, i * (1 - 2 * q)) : c.katman(B, 1, i * (2 * q - 1))],
+  beyaz: [.5, (c, A, B, q, i) => q < .4 ? c.katman(A, 1, 1 - q / .4, 1) : c.katman(B, 1, (q - .4) / .6, 1)],
+  kaydir: [.45, (c, A, B, q, i) => { q = yum(q); c.katman(A, 1, i, 0, { ky: [-q, 0] }); c.katman(B, 1, i, 0, { ky: [1 - q, 0] }) }],
+  savur: [.4, (c, A, B, q, i) => { const e = q < .5 ? 2 * q * q : 1 - 2 * (1 - q) ** 2, bl = [.55 * Math.sin(Math.PI * q), 0]; q < .5 ? c.katman(A, 1, i, 0, { ky: [-e * 1.6, 0], bl, ay: 1 }) : c.katman(B, 1, i, 0, { ky: [(1 - e) * 1.6, 0], bl, ay: 1 }) }],
+  yakinlas: [.45, (c, A, B, q, i) => { const e = yum(q); c.katman(A, 1, i, 0, { zm: 1 + .7 * e, ay: 1 }); c.katman(B, yum(kis(q * 1.6 - .3, 0, 1)), i, 0, { zm: .72 + .28 * e, ay: 1 }) }],
+  perde: [.6, (c, A, B, q, i) => { c.katman(A, 1, i); c.katman(B, 1, i, 0, { mk: 1, mq: yum(q) }) }],
+  daire: [.6, (c, A, B, q, i) => { c.katman(A, 1, i); c.katman(B, 1, i, 0, { mk: 2, mq: yum(q) * 1.05 }) }]
+}
+const KARISIK = ['yakinlas', 'yumusak', 'savur', 'beyaz', 'kaydir', 'perde']
+
 class Cizer {
   constructor(W, H) {
     const c = this.c = document.createElement('canvas'); c.width = W; c.height = H
@@ -221,13 +240,13 @@ class Cizer {
     const y = (t, s) => { const h = g.createShader(t); g.shaderSource(h, s); g.compileShader(h); if (!g.getShaderParameter(h, g.COMPILE_STATUS) && !g.isContextLost()) throw Error(g.getShaderInfoLog(h)); return h }
     const p = g.createProgram(); g.attachShader(p, y(g.VERTEX_SHADER, VS)); g.attachShader(p, y(g.FRAGMENT_SHADER, FS)); g.linkProgram(p); g.useProgram(p)
     g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); const i = g.getAttribLocation(p, 'p'); g.enableVertexAttribArray(i); g.vertexAttribPointer(i, 2, g.FLOAT, false, 0, 0)
-    this.u = Object.fromEntries(['t', 'l', 'b', 'm', 'z', 'a', 'k', 'mod_', 'ek'].map(n => [n, g.getUniformLocation(p, n)])); g.uniform1i(this.u.l, 1); g.viewport(0, 0, W, H); g.blendFunc(g.SRC_ALPHA, g.ONE_MINUS_SRC_ALPHA)
+    this.u = Object.fromEntries(['t', 'l', 'b', 'm', 'z', 'a', 'k', 'mod_', 'ek', 'ky', 'bl', 'zm', 'ay', 'mk', 'mq', 'or'].map(n => [n, g.getUniformLocation(p, n)])); g.uniform1i(this.u.l, 1); g.viewport(0, 0, W, H); g.blendFunc(g.SRC_ALPHA, g.ONE_MINUS_SRC_ALPHA)
     this.d = [this.doku(), this.doku()]; this.W = W; this.H = H
   }
   doku() { const g = this.g, t = g.createTexture(); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, t); for (const w of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D, w, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR); return t }
   yukle(t, kaynak, mip) { const g = this.g; g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, kaynak); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, mip ? g.LINEAR_MIPMAP_LINEAR : g.LINEAR); if (mip) g.generateMipmap(g.TEXTURE_2D) }
   lut(v) { const g = this.g, t = g.createTexture(); g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_3D, t); g.texImage3D(g.TEXTURE_3D, 0, g.RGBA16F, 33, 33, 33, 0, g.RGBA, g.FLOAT, v); for (const w of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T, g.TEXTURE_WRAP_R]) g.texParameteri(g.TEXTURE_3D, w, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_3D, g.TEXTURE_MIN_FILTER, g.LINEAR); g.texParameteri(g.TEXTURE_3D, g.TEXTURE_MAG_FILTER, g.LINEAR); return t }
-  katman(s, a, k, ek) { const g = this.g, u = this.u; if (a < 1) g.enable(g.BLEND); else g.disable(g.BLEND); g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_3D, s.lut); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, s.doku); g.uniform1f(u.mod_, 0); g.uniform2f(u.b, s.b[0], s.b[1]); g.uniform2f(u.m, .5, s.my ?? .5); g.uniform1f(u.z, s.z || 1); g.uniform1f(u.a, a); g.uniform1f(u.k, k); g.uniform1f(u.ek, ek || 0); g.drawArrays(g.TRIANGLES, 0, 3) }
+  katman(s, a, k, ek, { ky = [0, 0], bl = [0, 0], zm = 1, ay = 0, mk = 0, mq = 1 } = {}) { const g = this.g, u = this.u; g.uniform2f(u.ky, ...ky); g.uniform2f(u.bl, ...bl); g.uniform1f(u.zm, zm); g.uniform1f(u.ay, ay); g.uniform1f(u.mk, mk); g.uniform1f(u.mq, mq); g.uniform1f(u.or, this.W / this.H); if (a < 1 || mk) g.enable(g.BLEND); else g.disable(g.BLEND); g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_3D, s.lut); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, s.doku); g.uniform1f(u.mod_, 0); g.uniform2f(u.b, s.b[0], s.b[1]); g.uniform2f(u.m, .5, s.my ?? .5); g.uniform1f(u.z, s.z || 1); g.uniform1f(u.a, a); g.uniform1f(u.k, k); g.uniform1f(u.ek, ek || 0); g.drawArrays(g.TRIANGLES, 0, 3) }
   yazi(t, a) { const g = this.g; g.enable(g.BLEND); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, t); g.uniform1f(this.u.mod_, 1); g.uniform1f(this.u.a, a); g.drawArrays(g.TRIANGLES, 0, 3) }
   kapat() { this.g.getExtension('WEBGL_lose_context')?.loseContext(); this.c.width = this.c.height = 1 }
 }
@@ -294,12 +313,10 @@ export async function filmYap(klipler, t, muzik, bildir) {
       bak(); if (ciz.kayip) throw new Hata('Telefonun belleği yetmedi. Diğer uygulamaları kapatıp 720p ile yeniden dene.')
       const canli = []; plan.forEach((s, i) => { if (f >= s.f0 && f < s.f0 + s.N) canli.push(i) })
       for (const a of acik) if (!canli.includes(a.no)) await a.kapat()
-      acik = acik.filter(a => canli.includes(a.no)); for (const i of canli) if (!acik.some(a => a.no === i)) acik.push(await sahneAc(plan[i], ciz, W, H, i))
+      acik = acik.filter(a => canli.includes(a.no)); for (const i of canli) if (!acik.some(a => a.no === i)) { acik.push(await sahneAc(plan[i], ciz, W, H, i)); acik.sort((a, b) => a.no - b.no) }
       await Promise.all(acik.map(a => a.kare(f - plan[a.no].f0)))
       const kar = Math.min(1, (f + 1) / 18, (toplam - f - 1) / 30)
-      if (acik.length > 1) { const q = (f - plan[acik[1].no].f0 + 1) / (T + 1)
-        if (t.gecis === 'siyah') q < .5 ? ciz.katman(acik[0], 1, kar * (1 - 2 * q)) : ciz.katman(acik[1], 1, kar * (2 * q - 1))
-        else { ciz.katman(acik[0], 1, kar); ciz.katman(acik[1], q, kar) } }
+      if (acik.length > 1) { const no = acik[1].no, ad = t.gecis === 'karisik' ? KARISIK[(no - 1) % KARISIK.length] : t.gecis; GECIS[ad][1](ciz, acik[0], acik[1], (f - plan[no].f0 + 1) / (T + 1), kar) }
       else ciz.katman(acik[0], 1, kar)
       if (yz) { const s = f / FPS, b = plan[0].N / FPS, e = (toplam - f) / FPS, u = plan[plan.length - 1].N / FPS
         const a = Math.min(1, (s - .4) / .7, (b - T / FPS - .1 - s) / .6), k = Math.min(1, (u - T / FPS - .3 - e) / .6, e / .8)
