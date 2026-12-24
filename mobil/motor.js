@@ -139,35 +139,30 @@ export function vuruslar(buf) {
 }
 
 /* ---------- Plan ---------- */
-function pencereler(k, W, azami) {
-  const w = Math.max(1, Math.min(k.puan.length, Math.round(W / k.adim))), c = []
-  for (let i = 0; i + w <= k.puan.length; i++) { let s = 0; for (let j = 0; j < w; j++) s += k.puan[i + j]; c.push(s / w) }
-  const son = []
-  while (son.length < azami) { let m = -1e8, y = -1; c.forEach((v, i) => { if (v > m) { m = v; y = i } }); if (y < 0) break; son.push({ q: m, s: y * k.adim }); for (let i = Math.max(0, y - w + 1); i < Math.min(c.length, y + w); i++) c[i] = -1e9 }
-  return son
+/** [p0,p1] aralığında L saniyelik en iyi anın başlangıcı */
+function enIyi(k, p0, p1, L) {
+  let en = -1e9, y = p0; const son = Math.max(p0, p1 - L)
+  for (let s = p0; s <= son + 1e-6; s += Math.max(.1, (son - p0) / 16)) { let t = 0, n = 0; for (let i = Math.floor(s / k.adim); i <= Math.min(k.puan.length - 1, Math.floor((s + L) / k.adim)); i++) { t += k.puan[i]; n++ } if (n && t / n > en + 1e-6) { en = t / n; y = s } }
+  return y
 }
 export function planla(klipler, t, vurus) {
   // Seçilen her çekim en az bir kez girer; süre yetmezse sahneler kısalır
-  const sahne = Math.max(1.2, Math.min(t.sahne, t.sure / klipler.length)), n = Math.max(1, Math.round(t.sure / sahne)), W = sahne * 1.1 + .4
-  let aday = [], yedek = []
-  klipler.forEach((k, sira) => {
-    if (k.tur === 'foto') return aday.push({ k, sira, s: 0, q: 0 })
-    const p = pencereler(k, W, Math.max(1, Math.floor(k.sure / W))); p.forEach((x, i) => (i ? yedek : aday).push({ k, sira, s: x.s, q: x.q - .15 * i }))
-  })
-  yedek.sort((a, b) => b.q - a.q); aday.push(...yedek.slice(0, Math.max(0, n - aday.length)))
-  aday.sort((a, b) => a.sira - b.sira || a.s - b.s)
+  const sahne = Math.max(1.2, Math.min(t.sahne, t.sure / klipler.length)), n = Math.max(1, Math.round(t.sure / sahne)), aday = []
+  // Uzun çekimler daha çok sahne verir; her çekim eşit parçalara bölünür, böylece aynı an iki kez görünmez
+  const adet = klipler.map(() => 1), tavan = klipler.map((k, i) => k.tur === 'foto' ? 1 : Math.max(1, Math.floor((k.sure - .1) / (i || !t.yaziVar ? sahne + .4 : Math.max(sahne, 3.6) + .4))))
+  for (let q = klipler.length; q < n; q++) { let y = -1; klipler.forEach((k, i) => { if (adet[i] < tavan[i] && (y < 0 || k.sure / (adet[i] + 1) > klipler[y].sure / (adet[y] + 1))) y = i }); if (y < 0) break; adet[y]++ }
+  klipler.forEach((k, i) => { for (let j = 0; j < adet[i]; j++) aday.push({ k, p0: k.tur === 'foto' ? 0 : (k.sure - .05) * j / adet[i], p1: k.tur === 'foto' ? 1e9 : (k.sure - .05) * (j + 1) / adet[i] }) })
   const T = t.gecis === 'kesme' ? 0 : Math.round(Math.min(t.gecis === 'siyah' ? .7 : .4, sahne / 4) * FPS), plan = []
   let kare = 0; const hedef = Math.round(t.sure * FPS)
   for (let i = 0; i < aday.length && (kare < hedef - sahne * FPS * .3 || !i); i++) {
-    const { k, s } = aday[i], zaman = kare / FPS, son = i === aday.length - 1
+    const { k, p0, p1 } = aday[i], zaman = kare / FPS, son = i === aday.length - 1
     // Kalan süre kalan sahnelere bölünür: hem hedef tutar hem kimse dışarıda kalmaz
-    const pay = Math.max(1, Math.min(sahne * 1.5, (hedef - kare) / FPS / (aday.length - i)))
-    const dolu = k.tur === 'foto' ? 1e9 : k.sure - .1, ist = Math.max(pay, i === 0 && t.yaziVar ? 3.6 : 0, son && t.yaziVar ? 2.8 : 0)
+    const pay = Math.max(1, Math.min(k.tur === 'foto' ? sahne * 1.5 : 1e9, (hedef - kare) / FPS / (aday.length - i)))
+    const dolu = p1 - p0, ist = Math.max(pay, i === 0 && t.yaziVar ? 3.6 : 0, son && t.yaziVar ? 2.8 : 0)
     let bit = zaman + Math.min(ist, dolu - T / FPS)
     if (vurus.length && !son) { let y = null; for (const v of vurus) if (v > zaman + Math.max(.7, 2 * T / FPS) && v < zaman + dolu - T / FPS && Math.abs(v - bit) < .8 && (y === null || Math.abs(v - bit) < Math.abs(y - bit))) y = v; if (y !== null) bit = y }
-    const N = Math.max(Math.round(bit * FPS) - kare, 2 * T + 2, 8) + (son ? 0 : T), onc = plan[plan.length - 1]
-    let bas = k.tur === 'foto' ? 0 : kis(s, 0, Math.max(0, k.sure - N / FPS - .05))
-    if (onc && onc.k === k) bas = Math.max(bas, Math.min(onc.bas + onc.N / FPS, Math.max(bas, k.sure - N / FPS - .05)))
+    const N = Math.max(Math.round(bit * FPS) - kare, 2 * T + 2, 8) + (son ? 0 : T)
+    const bas = k.tur === 'foto' ? 0 : kis(enIyi(k, p0, p1, N / FPS), 0, Math.max(0, k.sure - N / FPS - .05))
     plan.push({ k, bas, N, f0: kare }); kare += N - (son ? 0 : T)
   }
   const sn = plan[plan.length - 1]; if (T && plan.length) sn.N = Math.max(sn.N, 2 * T + 2)
