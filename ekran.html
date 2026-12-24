@@ -167,5 +167,5 @@ async function izle(){$('basla').hidden=true;$('durdur').hidden=false;$('durdur'
  const s=$('sonuc');s.textContent='';for(const x of d.isler){const k=E('div',{className:'son'},E('b',{textContent:x.isim||x.klasor}));if(x.sonuc){const o=x.sonuc;if(o.foto)k.append(E('p',{textContent:o.foto+' fotoğraf'}));for(const f of o.dosyalar)k.append(E('p',{textContent:f}));for(const f of o.notlar)k.append(E('p',{textContent:f,className:'hata'}));const b=E('button',{textContent:'Klasörü aç'});b.onclick=()=>api('goster',{klasor:o.klasor});k.append(b)}else k.append(E('p',{className:'hata',textContent:x.hata||(x.durum=='durduruldu'?'Durduruldu':'Yapılmadı')}));s.append(k)}
  const h=d.isler.filter(x=>x.durum!='bitti').length;durYaz(d.hata||(h?h+' çekim tamamlanamadı':'Teslime hazır'),h?'':'Dosyalar çekim klasörünün yanındaki TESLIM klasöründe.',h);s.scrollIntoView({behavior:'smooth'})}
 setInterval(()=>api('nabiz').catch(()=>{}),20000);addEventListener('beforeunload',e=>{if(!$('durdur').hidden)e.preventDefault()});
-isEkle();liste();api('varsayilan').then(r=>{T=r.tarif;ciz()});api('durum').then(d=>d.calisiyor&&izle())
+isEkle();liste();api('varsayilan').then(r=>{T=r.tarif;ciz();api('nabiz',{hazir:document.querySelectorAll('input[name=renk]').length})});api('durum').then(d=>d.calisiyor&&izle())
 </script></body></html>

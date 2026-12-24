@@ -59,7 +59,7 @@ def mac_ana(adres, rapor=None):
         try:
             for _ in range(40):
                 time.sleep(1)
-                n = w.evaluate_js("document.querySelectorAll('input[name=renk]').length")
+                n = nabiz.get("hazir")
                 if n == 7:
                     son = "PENCERE TAMAM"; break
                 son = f"soru sayısı: {n}"
@@ -151,7 +151,7 @@ def api(yol, g):
                 raise Hata("Seçim penceresi açılamadı; yolu kutuya yapıştırabilirsin.")
             return dict(yollar=json.loads(h.read_text("utf8")))
     if yol == "nabiz":
-        nabiz["son"] = time.time(); return {}
+        nabiz.update(g, son=time.time()); return {}
     if yol == "tara":
         s = tara(Path(g["klasor"].strip().strip('"')).resolve())
         kok = Path(g["klasor"].strip().strip('"')).resolve()
