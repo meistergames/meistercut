@@ -229,7 +229,7 @@ def filmi_yap(plan, T, r, W, H, fps, muz, isim, tarih, hedef_dosya, tmp, havuz, 
             k = s["k"]; sur = s["N"] / fps * s["hiz"] + .1
             gir = ["-ss", f"{s['bas']:.4f}", "-t", f"{sur:.4f}", "-i", k["yol"], "-an"]
             hz = f"setpts=(PTS-STARTPTS)/{s['hiz']:.5f},fps={fs},"
-            ff(gir + ["-vf", hz + f"vidstabdetect=shakiness=6:accuracy=12:result=s{i}.trf", "-f", "null", "-"], cwd=tmp)
+            ff(gir + ["-vf", hz + f"vidstabdetect=shakiness=6:accuracy=12:fileformat=ascii:result=s{i}.trf", "-f", "null", "-"], cwd=tmp)
             ff(gir + ["-vf", hz + f"vidstabtransform=input=s{i}.trf:smoothing=18:optzoom=1:interpol=bicubic,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", f"s{i}.mkv"], cwd=tmp)
             s["ara"] = tmp / f"s{i}.mkv"
     yz = r["yazi"]
@@ -370,7 +370,7 @@ def tek_video(b, r, hedef, tmp, havuz):
     w, h = b["w"] // 2 * 2, b["h"] // 2 * 2
     vf = ""
     if r["sabitle"]:
-        ff(["-i", b["yol"], "-an", "-vf", "vidstabdetect=shakiness=6:accuracy=12:result=t.trf", "-f", "null", "-"], cwd=tmp)
+        ff(["-i", b["yol"], "-an", "-vf", "vidstabdetect=shakiness=6:accuracy=12:fileformat=ascii:result=t.trf", "-f", "null", "-"], cwd=tmp)
         vf = "vidstabtransform=input=t.trf:smoothing=18:optzoom=1:interpol=bicubic,"
     vf += rgb_giris(b, f"{w}:{h}") + ",lut3d=file=t.cube:interp=tetrahedral," + CIKIS
     if r["vinyet"]: vf += ",vignette=a=PI/7"
