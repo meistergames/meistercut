@@ -1,0 +1,28 @@
+name: Sürümü yayınla
+on:
+  workflow_dispatch:
+    inputs:
+      surum: {description: "Sürüm (örnek: v1.0.0)", required: true}
+      windows: {description: "Başarılı Windows çalışma numarası", required: true}
+      mac: {description: "Başarılı Mac çalışma numarası", required: true}
+permissions:
+  contents: write
+  actions: read
+jobs:
+  yayinla:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SURUM: ${{ inputs.surum }}
+      WIN: ${{ inputs.windows }}
+      MAC: ${{ inputs.mac }}
+    steps:
+      - run: |
+          set -eu
+          a=$(gh api "repos/$GH_REPO/actions/runs/$WIN" --jq '.head_sha+" "+.conclusion'); b=$(gh api "repos/$GH_REPO/actions/runs/$MAC" --jq '.head_sha+" "+.conclusion')
+          [ "$a" = "$b" ] && [ "${a#* }" = success ] || { echo "Çalışmalar aynı koddan ve başarılı olmalı: $a / $b"; exit 1; }
+          gh run download "$WIN" -n MeisterCut-Kurulum -D d; gh run download "$MAC" -n MeisterCut-Mac -D d
+          cd d; sha256sum * | tee ../SHA256.txt; cd ..
+          printf 'Windows: **MeisterCut-Kurulum.exe**\nMac (M1 ve üstü, macOS 14+): **MeisterCut-Mac.dmg**\n' > not.md
+          gh release create "$SURUM" d/* SHA256.txt --target "${a%% *}" --title "MeisterCut ${SURUM#v}" --notes-file not.md
