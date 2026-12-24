@@ -9,6 +9,7 @@ import { yaziCiz, yaziHazirla, YAZILAR } from './yazi.js'
 import { MUZIKLER } from './muzikler.js'
 import { vitrinKlip, VITRIN } from './vitrin.js'
 import { ikon } from './ikon.js'
+import * as T from './taslak.js'
 
 const $ = s => document.querySelector(s), E = (t, o = {}, ...c) => { const e = Object.assign(document.createElement(t), o); e.append(...c); return e }
 const I = (k, b) => { const s = E('span', { style: 'display:contents' }); s.innerHTML = ikon(k, b); return s }
@@ -24,7 +25,36 @@ const ILK = { stil: 'sinematik', sure: 60, yon: 'dikey', kalite: 1080, muzikSes:
 function stilUygula(k) { const s = STILLER[k], eski = STILLER[S.stil]; Object.assign(S, { stil: k, renk: s.renk, sahne: s.sahne, gecisler: s.gecisler, yaziStil: s.yaziStil, gecis: 'stil' }); S.parca ??= s.parca; if (!S.isim || S.isim === eski?.yazi) S.isim = s.yazi || '' }
 const film = () => { const s = STILLER[S.stil], v = (muzikVeri?.vurus || []).map(x => x - S.muzikBas).filter(x => x >= 0); return { ...elleKur(sahne), t: { renk: S.renk, efekt: s.efekt, isim: S.isim, tarih: S.tarih, yaziStil: S.yaziStil, vurgu: s.vurgu, vurus: v } } }
 const kopya = () => ({ S: { ...S }, sahne: sahne.map(s => ({ ...s })), elle, kendi })
-function kayit() { gecmis.push(kopya()); if (gecmis.length > 40) gecmis.shift(); $('#geri').disabled = false }
+/* ---------- Taslak: bir kez kaydedilince sonraki değişiklikler kendiliğinden yazılır ---------- */
+let tas = null, tasZ, tasS = false   // {id, boy}
+const tasAd = () => S.isim.trim() || `${klip.length} çekim`
+async function tasYaz() {
+  clearTimeout(tasZ); const t = tas; if (!t || !oyn) return
+  const r = { id: t.id, tamam: true, ad: tasAd(), boy: t.boy, resim: sahne[0]?.k.kucuk, S: { ...S }, elle, klip: klip.map(T.klipVer), sahne: sahne.map(({ k, resim, ...s }) => ({ ...s, ki: klip.indexOf(k) })), kendi: null }, m = kendi
+  if (m) { if (m.tid !== t.id) { m.no = await T.muzikYaz(t.id, m.dosya); m.tid = t.id } r.kendi = { ad: m.ad, no: m.no } }
+  await T.yaz(r)
+}
+const oto = () => { if (!tas) return; clearTimeout(tasZ); tasZ = setTimeout(() => tasYaz().catch(h => { console.warn(h); tost('Taslak güncellenemedi. Telefonda yer kalmamış olabilir.') }), 1200) }
+const tasDugme = m => { $('#tsl').replaceChildren(I(tas ? 'tamam' : 'taslak', 18), m || 'Taslak'); $('#tsl').ariaLabel = tas ? 'Taslak kayıtlı' : 'Taslak olarak kaydet' }
+async function tasKaydet() {
+  if (tasS) return false; if (tas) { try { await tasYaz(); tost('Taslak güncel. Değişiklikler kendiliğinden kaydedilir.'); return true } catch { tost('Taslak güncellenemedi.'); return false } }
+  tasS = true; const id = Date.now().toString(36), l = klip
+  try { const boy = await T.dosyalariYaz(id, l, o => { if (klip === l) tasDugme(`%${Math.floor(o * 100)}`) }); if (klip !== l) { await T.sil(id); return false } tas = { id, boy }; await tasYaz(); tost('Taslak kaydedildi. Açılış ekranında bulursun.'); return true }
+  catch (h) { tas = null; console.warn(h); tost(h.message); return false } finally { tasS = false; if (klip === l) tasDugme() }
+}
+$('#tsl').onclick = tasKaydet
+async function tasListe() {
+  let l = []; try { l = await T.listele() } catch (h) { console.warn(h) } const g = new Date().toDateString()
+  $('#tas').hidden = !l.length; $('#tas').replaceChildren(...l.map(r => { const z = new Date(r.zaman), n = z.toDateString() === g ? 'Bugün ' + z.toLocaleTimeString('tr', { hour: '2-digit', minute: '2-digit' }) : z.toLocaleDateString('tr', { day: 'numeric', month: 'short' }), x = E('button', { className: 'x', ariaLabel: `${r.ad} taslağını sil`, onclick: () => tost(`“${r.ad}” silinsin mi?`, 'Sil', async () => { await T.sil(r.id); tasListe() }) }, I('sil', 18))
+    return E('div', {}, E('button', { className: 't', onclick: () => tasAc(r) }, E('img', { src: r.resim, alt: '' }), E('span', {}, E('b', { textContent: r.ad }), E('small', { textContent: `${n}, ${T.mb(r.boy)}` }))), x) }))
+}
+async function tasAc(r) {
+  CanliSes.ac(); $('#giris').inert = true
+  try { const l = await T.klipleriAl(r); let m = null; if (r.kendi) { const f = await T.muzikAl(r), ses = await muzikAc(f); m = { ...r.kendi, tid: r.id, dosya: f, ses, vurus: vuruslar(ses), tepe: tepeler(ses) } } klip = l; tas = { id: r.id, boy: r.boy }; await ac({ ...r, kendi: m }) }
+  catch (h) { console.warn(h); klip = []; tas = null; tost(h.message || 'Taslak açılamadı.') } finally { $('#giris').inert = false }
+}
+
+function kayit() { oto(); gecmis.push(kopya()); if (gecmis.length > 40) gecmis.shift(); $('#geri').disabled = false }
 $('#geri').onclick = async () => { const g = gecmis.pop(); if (!g) return; S = g.S; sahne = g.sahne; elle = g.elle; kendi = g.kendi; secili = null; $('#geri').disabled = !gecmis.length; if (!await muzikYukle() || !oyn) return; boyutla(); tazele(true); panel() }
 
 function yenidenDiz() {
@@ -45,7 +75,7 @@ async function muzikYukle() {
   }
   muzikVeri = mzk.get(k); return true
 }
-function tazele(ses = true, bas) { if (!oyn) return; if (ses) oyn.sa = { muzik: muzikVeri?.ses || null, muzikBas: S.muzikBas, muzikSes: S.muzikSes, ortam: S.ortam }; oyn.kur(film(), bas); zaman(); sure() }
+function tazele(ses = true, bas) { if (!oyn) return; oto(); if (ses) oyn.sa = { muzik: muzikVeri?.ses || null, muzikBas: S.muzikBas, muzikSes: S.muzikSes, ortam: S.ortam }; oyn.kur(film(), bas); zaman(); sure() }
 
 /* ---------- Giriş ---------- */
 let vit = null
@@ -64,10 +94,13 @@ $('#dosya').onchange = async e => {
   if (!klip.length) { $('#gm').textContent = `Hiçbir dosya açılamadı. ${hata[0] || ''}`; return }
   $('#gm').textContent = 'Videolarını seç, gerisi hazır gelsin. Görüntülerin telefonundan çıkmaz.'; await ac(); if (hata.length) tost(`${hata.length} dosya eklenemedi: ${hata[0]}`)
 }
-async function ac() {
+async function ac(t) {
   vitKapat(); S = { ...ILK }; try { const e = JSON.parse(localStorage.meistercut6 || '{}'); for (const k of ['yon', 'kalite', 'ortam']) if (typeof e[k] === typeof S[k]) S[k] = e[k]; if (STILLER[e.stil] && !STILLER[e.stil].ozel) S.stil = e.stil } catch {}
   const top = klip.reduce((a, k) => a + (k.tur === 'foto' ? 3 : k.sure), 0); S.sure = [180, 150, 120, 60, 30, 15].find(x => x <= Math.min(top * .8, klip.length * 8)) || 15
-  kendi = null; gecmis = []; $('#geri').disabled = true; arac = 'stil'; kartlar = {}; goster('duz'); stilUygula(S.stil); await yaziHazirla(); await muzikYukle(); yenidenDiz(); boyutla(); tazele(true, 0); araclar(); panel(); oyn.oynat()
+  kendi = null; gecmis = []; $('#geri').disabled = true; arac = 'stil'; secili = null; kartlar = {}; goster('duz'); tasDugme()
+  if (t) { S = { ...ILK, ...t.S }; kendi = t.kendi } else stilUygula(S.stil)
+  await yaziHazirla(); await muzikYukle(); if (t) { sahne = t.sahne.map(({ ki, ...s }) => ({ ...s, k: klip[ki] })); elle = t.elle } else yenidenDiz()
+   boyutla(); tazele(true, 0); araclar(); panel(); oyn.oynat()
   setTimeout(() => { if (oyn?.oynuyor && !CanliSes.calisiyor) { oyn.dur(); tost('Sesli izlemek için oynat tuşuna bas.') } }, 700)
 }
 function boyutla() {
@@ -75,11 +108,17 @@ function boyutla() {
   if (!oyn) { oyn = new Oynatici($('#sah canvas'), W, H); oyn.degisti = durumYaz; oyn.kare = kareGeldi; oyn.hata = () => tost('Bir çekim önizlenemedi.') } else oyn.boyutla(W, H)
 }
 $('#kapat').append(I('x')); $('#geri').append(I('geri')); $('#op').append(I('play', 20))
-$('#kapat').onclick = () => { oyn.dur(); tost('Bu düzenleme silinsin mi?', 'Sil', sifirla) }
-function sifirla() { oyn?.kapat(); if (oyn) { const c = oyn.tuval, y = c.cloneNode(); c.replaceWith(y) } oyn = null; muzikNo++; klip = []; sahne = []; kendi = null; if (url) URL.revokeObjectURL(url); url = null; $('#snc video').removeAttribute('src'); const v = $('#vit canvas'); v.replaceWith(v.cloneNode()); goster('giris'); vitrin() }
+$('#kapat').onclick = async () => {
+  oyn.dur(); if (tasS) return tost('Taslak kaydediliyor, az bekle.')
+  if (tas) { try { await tasYaz(); sifirla(); tost('Taslağın kayıtlı.') } catch { tost('Taslak güncellenemedi. Telefonda yer kalmamış olabilir.', 'Yine de çık', sifirla) } return }
+  $('#cik p').textContent = `Çekimlerin kopyası bu telefonda saklanır ve ${T.mb(klip.reduce((a, k) => a + k.dosya.size, 0))} yer tutar.`; $('#cik').returnValue = ''; $('#cik').showModal()
+}
+for (const b of $('#cik').querySelectorAll('button')) b.onclick = () => $('#cik').close(b.value)
+$('#cik').onclose = async () => { const v = $('#cik').returnValue; if (v === 'sil') sifirla(); else if (v === 'taslak' && await tasKaydet()) { sifirla(); tost('Taslak kaydedildi.') } }
+function sifirla() { clearTimeout(tasZ); tas = null; gecmis = []; oyn?.kapat(); if (oyn) { const c = oyn.tuval, y = c.cloneNode(); c.replaceWith(y) } oyn = null; muzikNo++; klip = []; sahne = []; kendi = null; if (url) URL.revokeObjectURL(url); url = null; $('#snc video').removeAttribute('src'); const v = $('#vit canvas'); v.replaceWith(v.cloneNode()); goster('giris'); tasListe(); vitrin() }
 const durumYaz = () => { $('#op').replaceChildren(I(oyn.oynuyor ? 'pause' : 'play', 20)); for (const x of ['#oyn', '#op']) $(x).ariaLabel = oyn.oynuyor ? 'Durdur' : 'Oynat' }
 $('#op').onclick = $('#oyn').onclick = () => oyn.oynuyor ? oyn.dur() : oyn.oynat()
-document.addEventListener('visibilitychange', () => { if (document.hidden) oyn?.dur(); if (vit) vit.uyku = document.hidden })
+document.addEventListener('visibilitychange', () => { if (document.hidden) { oyn?.dur(); if (tas) tasYaz().catch(() => {}) } if (vit) vit.uyku = document.hidden })
 
 /* ---------- Zaman çizgisi: ortadaki çizgi sabit, şerit altından kayar ---------- */
 const PX = 40; let elde = false, eldeZ
@@ -126,12 +165,12 @@ const PANEL = {
   },
   renk: () => [E('div', { className: 'kay' }, ...Object.entries(RENKLER).map(([k, a]) => kart('r' + k, a, S.renk === k, c => c.getContext('2d').drawImage(kartRenk(ornekK(), k, c.width, c.height), 0, 0), () => isleme(() => { S.renk = k; tazele(false) }))))],
   yazi() {
-    const g = (a, p) => { const i = E('input', { type: 'text', value: S[a], placeholder: p, ariaLabel: p, maxLength: 60 }); let ilk = true; i.oninput = () => { if (ilk) { kayit(); ilk = false } S[a] = i.value; oyn.dur(); oyn.kur(film(), Math.round(2.4 * FPS)) }; i.onblur = () => ilk = true; return i }
+    const g = (a, p) => { const i = E('input', { type: 'text', value: S[a], placeholder: p, ariaLabel: p, maxLength: 60 }); let ilk = true; i.oninput = () => { if (ilk) { kayit(); ilk = false } S[a] = i.value; oto(); oyn.dur(); oyn.kur(film(), Math.round(2.4 * FPS)) }; i.onblur = () => ilk = true; return i }
     return [g('isim', 'Başlık, örneğin Elif & Murat'), g('tarih', 'Alt satır, örneğin 12 Eylül 2026'), cipler(Object.entries(YAZILAR), S.yaziStil, v => isleme(() => { S.yaziStil = v; oyn.kur(film(), 0); oyn.dur(); oyn.oynat() }))]
   },
   muzik() {
     const l = E('div'), f = E('input', { type: 'file', accept: 'audio/*,video/*,.mp3,.m4a,.wav', ariaLabel: 'Kendi müziğini seç' })
-    f.onchange = async () => { const x = f.files[0]; if (!x) return; tost('Müzik açılıyor'); try { const ses = await muzikAc(x); kayit(); kendi = { ad: x.name.replace(/\.\w+$/, ''), ses, vurus: vuruslar(ses), tepe: tepeler(ses) }; await parcaSec(S.parca, kendi) } catch (h) { tost(h.message || 'Müzik açılamadı.') } }
+    f.onchange = async () => { const x = f.files[0]; if (!x) return; tost('Müzik açılıyor'); try { const ses = await muzikAc(x); kayit(); kendi = { dosya: x, ad: x.name.replace(/\.\w+$/, ''), ses, vurus: vuruslar(ses), tepe: tepeler(ses) }; await parcaSec(S.parca, kendi) } catch (h) { tost(h.message || 'Müzik açılamadı.') } }
     const ek = E('label', { className: 'mz', style: 'position:relative' }, E('i', {}, I('dosya', 18)), E('span', {}, 'Kendi müziğini ekle', E('small', { textContent: 'Bir videonun sesi de olur' })), f)
     const sat = (k, a, alt) => { const s = !kendi && S.parca === k; return E('button', { className: 'mz' + (s ? ' s' : ''), onclick: () => { if (!s) isleme(() => parcaSec(k)) } }, E('i', {}, I(k ? s ? 'dalga' : 'muzik' : 'x', 18)), E('span', {}, a, E('small', { textContent: alt }))) }
     l.append(ek); if (kendi) l.append(E('div', { className: 'mz s' }, E('i', {}, I('dalga', 18)), E('span', {}, kendi.ad, E('small', { textContent: sn(kendi.ses.duration) })))); l.append(sat('', 'Müziksiz', 'Yalnız çekimlerin sesi'))
@@ -170,9 +209,10 @@ $('#kaydet').onclick = async () => {
 }
 $('#iptal').onclick = () => { kontrol.iptal = true; $('#iptal').disabled = true }
 $('#don').append(I('onceki'), 'Düzenlemeye dön'); $('#pay').append(I('paylas', 20), 'Kaydet veya paylaş'); $('#ind').append(I('indir', 20), 'Dosya olarak indir')
-$('#don').onclick = () => { $('#snc video').pause(); goster('duz') }; $('#yeni').onclick = () => { $('#snc video').pause(); tost('Video kaydedildi mi? Bu düzenleme silinecek.', 'Yeni video', sifirla) }
-addEventListener('beforeunload', e => { if (klip.length) e.preventDefault() })
+$('#don').onclick = () => { $('#snc video').pause(); goster('duz') }; $('#yeni').onclick = () => { $('#snc video').pause(); if (tas) return $('#kapat').onclick(); tost('Video kaydedildi mi? Bu düzenleme silinecek.', 'Yeni video', sifirla) }
+addEventListener('beforeunload', e => { if (klip.length && !tas) e.preventDefault() })
 if (!('VideoEncoder' in self && 'VideoDecoder' in self)) $('#gm').textContent = 'Bu tarayıcı video hazırlayamıyor. iPhone\'da Safari, Android\'de Chrome kullan ve telefonunu güncelle.'
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js')
 self.mc = { get oyn() { return oyn }, get S() { return S }, get vit() { return vit } }
 vitrin()
+tasListe()
