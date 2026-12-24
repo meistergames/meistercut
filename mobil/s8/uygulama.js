@@ -1,7 +1,7 @@
 import { incele, muzikAc, vuruslar, tepeler, kareAl } from './analiz.js'
 import { kartRenk, kis } from './renk.js'
 import { FPS, planla, elleKur, ritmeOturt, enUzun, EN_AZ } from './plan.js'
-import { sesYap } from './ses.js'
+import { sesYap, CanliSes } from './ses.js'
 import { Oynatici } from './oynatici.js'
 import { kaydet, kontrol, bak } from './film.js'
 import { STILLER, RENKLER, GECISLER, boyut } from './stiller.js'
@@ -21,11 +21,11 @@ let klip = [], sahne = [], S = null, oyn = null, secili = null, arac = 'stil', g
 const mzk = new Map()   // parça -> {ses, vurus, tepe}
 let muzikVeri = null
 const ILK = { stil: 'sinematik', sure: 60, yon: 'dikey', kalite: 1080, muzikSes: 1, ortam: .25, muzikBas: 0, isim: '', tarih: '' }
-function stilUygula(k) { const s = STILLER[k], eski = STILLER[S.stil]; Object.assign(S, { stil: k, renk: s.renk, sahne: s.sahne, gecisler: s.gecisler, yaziStil: s.yaziStil, gecis: 'stil' }); if (!S.parcaElle) { S.parca = s.parca; S.muzikBas = 0 } if (!S.isim || S.isim === eski?.yazi) S.isim = s.yazi || '' }
+function stilUygula(k) { const s = STILLER[k], eski = STILLER[S.stil]; Object.assign(S, { stil: k, renk: s.renk, sahne: s.sahne, gecisler: s.gecisler, yaziStil: s.yaziStil, gecis: 'stil' }); S.parca ??= s.parca; if (!S.isim || S.isim === eski?.yazi) S.isim = s.yazi || '' }
 const film = () => { const s = STILLER[S.stil], v = (muzikVeri?.vurus || []).map(x => x - S.muzikBas).filter(x => x >= 0); return { ...elleKur(sahne), t: { renk: S.renk, efekt: s.efekt, isim: S.isim, tarih: S.tarih, yaziStil: S.yaziStil, vurgu: s.vurgu, vurus: v } } }
 const kopya = () => ({ S: { ...S }, sahne: sahne.map(s => ({ ...s })), elle, kendi })
 function kayit() { gecmis.push(kopya()); if (gecmis.length > 40) gecmis.shift(); $('#geri').disabled = false }
-$('#geri').onclick = async () => { const g = gecmis.pop(); if (!g) return; S = g.S; sahne = g.sahne; elle = g.elle; kendi = g.kendi; secili = null; $('#geri').disabled = !gecmis.length; await muzikYukle(); boyutla(); tazele(true); panel() }
+$('#geri').onclick = async () => { const g = gecmis.pop(); if (!g) return; S = g.S; sahne = g.sahne; elle = g.elle; kendi = g.kendi; secili = null; $('#geri').disabled = !gecmis.length; if (!await muzikYukle() || !oyn) return; boyutla(); tazele(true); panel() }
 
 function yenidenDiz() {
   const v = (muzikVeri?.vurus || []).map(x => x - S.muzikBas).filter(x => x > 0); secili = null; elle = false
@@ -34,17 +34,18 @@ function yenidenDiz() {
 /** Ayar değişikliği: elle düzen varsa korunup korunmayacağı söylenir */
 function diz(neden) { const vardi = elle; yenidenDiz(); if (vardi) tost('Sahneler yeniden dizildi.', 'Geri al', () => $('#geri').click()) }
 
+/** Müziği yükler. Bu arada başka parça seçildiyse false döner; eski seçim yenisinin üstüne yazmaz. */
+let muzikNo = 0
 async function muzikYukle() {
-  const k = kendi ? kendi.ad : S.parca; if (!k) { muzikVeri = null; return }
-  if (kendi) { muzikVeri = kendi; return }
-  if (!mzk.has(k)) { const r = await fetch(`muzik/${k}.m4a`).catch(() => null); if (!r?.ok) { tost('Müzik indirilemedi. İnternetini kontrol et.'); muzikVeri = null; return } const ses = await muzikAc(new File([await r.blob()], 'm.m4a')); mzk.set(k, { ses, vurus: vuruslar(ses), tepe: tepeler(ses) }); if (mzk.size > 2) mzk.delete(mzk.keys().next().value) }
-  if (!kendi && S.parca === k) muzikVeri = mzk.get(k)
+  const n = ++muzikNo, k = S.parca; if (kendi || !k) { muzikVeri = kendi || null; return true }
+  if (!mzk.has(k)) {
+    tost('Müzik hazırlanıyor')
+    try { const r = await fetch(`muzik/${k}.m4a`); if (!r.ok) throw Error(r.status); const ses = await muzikAc(new File([await r.blob()], 'm.m4a')); if (n !== muzikNo) return false; mzk.clear(); mzk.set(k, { ses, vurus: vuruslar(ses), tepe: tepeler(ses) }) }
+    catch (h) { if (n !== muzikNo) return false; console.warn(h); S.parca = ''; muzikVeri = null; tost('Müzik indirilemedi. İnternetini kontrol edip yeniden seç.'); return true }
+  }
+  muzikVeri = mzk.get(k); return true
 }
-let sesNo = 0, sesZ
-/** Karışım arka planda hazırlanır, görüntü beklemez */
-let sonMuzik = null
-function sesTazele() { const n = ++sesNo; clearTimeout(sesZ); sesZ = setTimeout(async () => { const F = oyn?.F, m = muzikVeri?.ses || null, bak = () => { if (n !== sesNo) throw Error('eski') }; if (!F) return; try { if (m && S.ortam > 0 && (!oyn.ses || m !== sonMuzik)) { const h = await sesYap(F, { ...S, ortam: 0 }, m); bak(); sonMuzik = m; oyn?.sesKoy(h) } const b = await sesYap(F, S, m, bak); if (n === sesNo) oyn?.sesKoy(b) } catch (h) { if (h.message !== 'eski') console.warn(h) } }, 220) }
-function tazele(ses = true, bas) { if (!oyn) return; oyn.kur(film(), bas); if (ses) sesTazele(); zaman(); sure() }
+function tazele(ses = true, bas) { if (!oyn) return; if (ses) oyn.sa = { muzik: muzikVeri?.ses || null, muzikBas: S.muzikBas, muzikSes: S.muzikSes, ortam: S.ortam }; oyn.kur(film(), bas); zaman(); sure() }
 
 /* ---------- Giriş ---------- */
 let vit = null
@@ -54,6 +55,8 @@ async function vitrin() {
     kur(); const az = matchMedia('(prefers-reduced-motion:reduce)').matches; if (az) return vit.git(2.4); vit.oynuyor = true; vit.saat(); vit.kare = f => { if (f >= vit.F.toplam - 3) kur() } } catch (h) { console.warn(h) }
 }
 const vitKapat = () => { vit?.kapat(); vit = null }
+$('#dosya').addEventListener('click', () => CanliSes.ac())
+document.addEventListener('pointerup', () => { if (CanliSes.ctx && !CanliSes.calisiyor) CanliSes.ac() }, true)   // arama, başka uygulama vb. sesi durdurduysa
 $('#dosya').onchange = async e => {
   const l = [...e.target.files]; e.target.value = ''; if (!l.length) return; const hata = []; $('#sec').style.pointerEvents = 'none'; $('#sec').style.opacity = .5; $('#ilr').hidden = false; klip = []
   for (let i = 0; i < l.length; i++) { $('#gm').textContent = `Çekimlere bakılıyor: ${i + 1}/${l.length}`; try { klip.push(await incele(l[i])) } catch (h) { hata.push(`${l[i].name}: ${h.message}`) } $('#ilr i').style.width = `${(i + 1) / l.length * 100}%` }
@@ -65,6 +68,7 @@ async function ac() {
   vitKapat(); S = { ...ILK }; try { const e = JSON.parse(localStorage.meistercut6 || '{}'); for (const k of ['yon', 'kalite', 'ortam']) if (typeof e[k] === typeof S[k]) S[k] = e[k]; if (STILLER[e.stil] && !STILLER[e.stil].ozel) S.stil = e.stil } catch {}
   const top = klip.reduce((a, k) => a + (k.tur === 'foto' ? 3 : k.sure), 0); S.sure = [180, 150, 120, 60, 30, 15].find(x => x <= Math.min(top * .8, klip.length * 8)) || 15
   kendi = null; gecmis = []; $('#geri').disabled = true; arac = 'stil'; kartlar = {}; goster('duz'); stilUygula(S.stil); await yaziHazirla(); await muzikYukle(); yenidenDiz(); boyutla(); tazele(true, 0); araclar(); panel(); oyn.oynat()
+  setTimeout(() => { if (oyn?.oynuyor && !CanliSes.calisiyor) { oyn.dur(); tost('Sesli izlemek için oynat tuşuna bas.') } }, 700)
 }
 function boyutla() {
   const [W, H] = boyut(S.yon, 540), k = $('#sah>div'); $('#sah').className = S.yon === 'yatay' ? 'yatay' : ''; k.style.aspectRatio = `${W}/${H}`
@@ -72,7 +76,7 @@ function boyutla() {
 }
 $('#kapat').append(I('x')); $('#geri').append(I('geri')); $('#op').append(I('play', 20))
 $('#kapat').onclick = () => { oyn.dur(); tost('Bu düzenleme silinsin mi?', 'Sil', sifirla) }
-function sifirla() { oyn?.kapat(); if (oyn) { const c = oyn.tuval, y = c.cloneNode(); c.replaceWith(y) } oyn = null; sesNo++; klip = []; sahne = []; kendi = null; if (url) URL.revokeObjectURL(url); url = null; $('#snc video').removeAttribute('src'); const v = $('#vit canvas'); v.replaceWith(v.cloneNode()); goster('giris'); vitrin() }
+function sifirla() { oyn?.kapat(); if (oyn) { const c = oyn.tuval, y = c.cloneNode(); c.replaceWith(y) } oyn = null; muzikNo++; klip = []; sahne = []; kendi = null; if (url) URL.revokeObjectURL(url); url = null; $('#snc video').removeAttribute('src'); const v = $('#vit canvas'); v.replaceWith(v.cloneNode()); goster('giris'); vitrin() }
 const durumYaz = () => { $('#op').replaceChildren(I(oyn.oynuyor ? 'pause' : 'play', 20)); for (const x of ['#oyn', '#op']) $(x).ariaLabel = oyn.oynuyor ? 'Durdur' : 'Oynat' }
 $('#op').onclick = $('#oyn').onclick = () => oyn.oynuyor ? oyn.dur() : oyn.oynat()
 document.addEventListener('visibilitychange', () => { if (document.hidden) oyn?.dur(); if (vit) vit.uyku = document.hidden })
@@ -97,6 +101,12 @@ $('#zm').onclick = () => { secili = null; arac = 'muzik'; zaman(); araclar(); pa
 async function kareler() { const n = ++kareNo; await new Promise(r => setTimeout(r, 900)); for (const s of [...sahne]) { if (n !== kareNo || !oyn) return; if (s.resim) continue; if (oyn.oynuyor) { await new Promise(r => setTimeout(r, 400)); if (n !== kareNo) return } try { s.resim = await kareAl(s.k, s.bas + s.sn / 2) } catch { s.resim = s.k.kucuk } const b = $('#zs').children[sahne.indexOf(s)]; if (b && n === kareNo) b.style.backgroundImage = `url(${s.resim})` } }
 function sahneSec(i) { if (secili === i) secili = null; else { secili = i; oyn.dur(); const p = oyn.F.plan[i]; if (oyn.f < p.f0 || oyn.f >= p.f0 + p.N) oyn.git((p.f0 + p.T) / FPS + .05) } elde = false; zaman(); araclar(); panel() }
 
+/** Müzik yalnızca buradan değişir: eskisi hemen susar, yenisi hazır olunca film baştan başlar */
+async function parcaSec(k, y = null) {
+  oyn.dur(); kendi = y; S.parca = k; S.muzikBas = 0; panel(); if (!await muzikYukle() || !oyn) return
+  if (!elle && muzikVeri) yenidenDiz(); tazele(true, 0); panel(); oyn.oynat()
+}
+
 /* ---------- Araçlar ve paneller ---------- */
 const ARAC = [['stil', 'Stil'], ['yazi', 'Yazı'], ['muzik', 'Müzik'], ['renk', 'Renk'], ['gecis', 'Geçiş'], ['sure', 'Süre'], ['ses', 'Ses'], ['bicim', 'Biçim']]
 const araclar = () => $('#ar').replaceChildren(...ARAC.map(([k, a]) => E('button', { className: secili === null && arac === k ? 's' : '', onclick: () => { arac = k; secili = null; zaman(); araclar(); panel() } }, I(k), a)))
@@ -110,7 +120,7 @@ const isleme = async f => { kayit(); await f() }
 function kart(an, ad, secik, ciz, f, sinif) { let c = kartlar[an]; if (!c) { c = kartlar[an] = E('canvas', { width: 156, height: sinif ? 156 : 224 }); setTimeout(() => ciz(c), 0) } const b = E('button', { className: `kart ${sinif || ''}${secik ? ' s' : ''}`, onclick: () => { for (const x of b.parentNode.children) x.classList.remove('s'); b.classList.add('s'); f() } }, c, ad); b.ariaPressed = secik; return b }
 const PANEL = {
   stil() {
-    const y = (o) => Object.entries(STILLER).filter(([, s]) => !!s.ozel === o).map(([k, s]) => kart('s' + k, s.ad, S.stil === k, c => { const x = c.getContext('2d'); x.drawImage(kartRenk(ornekK(), s.renk, c.width, c.height), 0, 0); yaziCiz(x, c.width, c.height, s.yaziStil, s.yazi || s.ad, '', s.vurgu, 9, 9) }, () => isleme(async () => { stilUygula(k); try { localStorage.meistercut6 = JSON.stringify(S) } catch {} oyn.kur({ ...film(), }); await muzikYukle(); diz(); tazele(true, 0); if (!oyn.oynuyor) oyn.oynat() })))
+    const y = (o) => Object.entries(STILLER).filter(([, s]) => !!s.ozel === o).map(([k, s]) => kart('s' + k, s.ad, S.stil === k, c => { const x = c.getContext('2d'); x.drawImage(kartRenk(ornekK(), s.renk, c.width, c.height), 0, 0); yaziCiz(x, c.width, c.height, s.yaziStil, s.yazi || s.ad, '', s.vurgu, 9, 9) }, () => isleme(async () => { stilUygula(k); try { localStorage.meistercut6 = JSON.stringify(S) } catch {} const vardi = elle, o = STILLER[k].parca; diz(); tazele(true, 0); oyn.oynat(); if (!vardi && !kendi && S.parca && S.parca !== o) tost(`Bu stile uygun: ${MUZIKLER.find(m => m[0] === o)[1]}`, 'Müziği değiştir', () => { kayit(); parcaSec(o) }) })))
     const g = E('div', { className: 'kay' }), c = cipler([[false, 'Genel'], [true, 'Özel günler']], !!STILLER[S.stil].ozel, v => { g.replaceChildren(...y(v)); g.scrollLeft = 0 }); g.replaceChildren(...y(!!STILLER[S.stil].ozel)); c.style.cssText = 'margin-bottom:8px'; for (const b of c.children) b.style.cssText = 'min-height:32px;font-size:13.5px;padding:0 13px'
     setTimeout(() => g.querySelector('.s')?.scrollIntoView({ inline: 'center', block: 'nearest' })); return [c, g]
   },
@@ -121,10 +131,9 @@ const PANEL = {
   },
   muzik() {
     const l = E('div'), f = E('input', { type: 'file', accept: 'audio/*,video/*,.mp3,.m4a,.wav', ariaLabel: 'Kendi müziğini seç' })
-    const sec = async () => { S.muzikBas = 0; S.parcaElle = true; await muzikYukle(); if (!elle && muzikVeri) yenidenDiz(); tazele(true, 0); panel(); oyn.dur(); oyn.oynat() }
-    f.onchange = async () => { const x = f.files[0]; if (!x) return; tost('Müzik açılıyor'); try { const ses = await muzikAc(x); kayit(); kendi = { ad: x.name.replace(/\.\w+$/, ''), ses, vurus: vuruslar(ses), tepe: tepeler(ses) }; await sec() } catch (h) { tost(h.message || 'Müzik açılamadı.') } }
+    f.onchange = async () => { const x = f.files[0]; if (!x) return; tost('Müzik açılıyor'); try { const ses = await muzikAc(x); kayit(); kendi = { ad: x.name.replace(/\.\w+$/, ''), ses, vurus: vuruslar(ses), tepe: tepeler(ses) }; await parcaSec(S.parca, kendi) } catch (h) { tost(h.message || 'Müzik açılamadı.') } }
     const ek = E('label', { className: 'mz', style: 'position:relative' }, E('i', {}, I('dosya', 18)), E('span', {}, 'Kendi müziğini ekle', E('small', { textContent: 'Bir videonun sesi de olur' })), f)
-    const sat = (k, a, alt) => { const s = !kendi && S.parca === k; return E('button', { className: 'mz' + (s ? ' s' : ''), onclick: () => { if (!s) isleme(() => { kendi = null; S.parca = k; return sec() }) } }, E('i', {}, I(k ? s ? 'dalga' : 'muzik' : 'x', 18)), E('span', {}, a, E('small', { textContent: alt }))) }
+    const sat = (k, a, alt) => { const s = !kendi && S.parca === k; return E('button', { className: 'mz' + (s ? ' s' : ''), onclick: () => { if (!s) isleme(() => parcaSec(k)) } }, E('i', {}, I(k ? s ? 'dalga' : 'muzik' : 'x', 18)), E('span', {}, a, E('small', { textContent: alt }))) }
     l.append(ek); if (kendi) l.append(E('div', { className: 'mz s' }, E('i', {}, I('dalga', 18)), E('span', {}, kendi.ad, E('small', { textContent: sn(kendi.ses.duration) })))); l.append(sat('', 'Müziksiz', 'Yalnız çekimlerin sesi'))
     const p = STILLER[S.stil].parca, sr = [...MUZIKLER].sort((a, b) => (b[0] === p) - (a[0] === p)); for (const [k, a, t, kim, s] of sr) l.append(sat(k, a, `${k === p ? 'Bu stil için · ' : ''}${t}, ${kim}, ${sn(s)}`)); l.append(E('p', { className: 'et', style: 'margin-top:10px' }, 'Müzikler telifsizdir (CC0). ', E('a', { href: 'muzik/KAYNAKLAR.txt', target: '_blank', textContent: 'Kaynaklar' }))); return [l]
   },
