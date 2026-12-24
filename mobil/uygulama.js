@@ -1,5 +1,5 @@
-import { incele, muzikAc, filmYap, renkOrnekleri, kontrol } from './motor.js'
-import { MUZIKLER } from './muzikler.js'
+import { incele, muzikAc, filmYap, renkOrnekleri, kontrol } from './motor.js?v=4'
+import { MUZIKLER } from './muzikler.js?v=4'
 const $ = i => document.getElementById(i), E = (t, o = {}, ...c) => { const e = Object.assign(document.createElement(t), o); e.append(...c); return e }
 const svg = (...p) => `<svg viewBox="0 0 48 48" aria-hidden="true"><g fill="none" stroke="#1b1533" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${p.map(([f, d]) => `<path fill="${f}" d="${d}"/>`).join('')}</g></svg>`
 const IKON = {
