@@ -1,0 +1,53 @@
+name: Windows kurulum dosyası
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  hazirla:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - name: Parçaları kur (özetleri doğrulanır)
+        run: python -m pip install --no-deps --require-hashes --only-binary :all: -r kurulum/windows.txt
+      - name: Programı paketle
+        run: python -m PyInstaller --noconfirm --distpath dist --workpath build kurulum/MeisterCut.spec
+      - name: Kurulum dosyasını hazırla
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup --version 6.7.1 -y --no-progress; if ($LASTEXITCODE) { choco install innosetup -y --no-progress } }
+          if (!(Test-Path $iscc)) { $iscc = (Get-ChildItem "${env:ProgramFiles(x86)}","$env:ProgramFiles" -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
+          & $iscc kurulum\MeisterCut.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kur ve kurulu programı baştan sona dene
+        shell: pwsh
+        run: |
+          $k = Start-Process cikti\MeisterCut-Kurulum.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($k.ExitCode) { throw "Kurulum hatası $($k.ExitCode)" }
+          $e = "$env:LOCALAPPDATA\Programs\MeisterCut\MeisterCut.exe"
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $p = Start-Process $e -ArgumentList '--dene',"$pwd\rapor.txt" -Wait -PassThru
+          if (Test-Path rapor.txt) { Get-Content rapor.txt -Encoding utf8 }
+          if ($p.ExitCode) { Get-Content "$env:APPDATA\MeisterCut\kayit.txt" -ErrorAction SilentlyContinue; throw "Deneme başarısız" }
+          $a = Start-Process $e -PassThru; Start-Sleep 15
+          $port = Get-Content "$env:APPDATA\MeisterCut\kapi.txt"
+          $s = (Invoke-WebRequest "http://127.0.0.1:$port/" -UseBasicParsing).StatusCode
+          $pen = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object CommandLine -like '*--app=http://127.0.0.1*').Count
+          "Pencereli açılış: HTTP $s, Edge penceresi $pen, program açık: $(!$a.HasExited)"
+          if ($a.HasExited -or !$pen) { throw "Pencere açılmadı" }
+          Stop-Process $a -Force
+          "SHA256 " + (Get-FileHash cikti\MeisterCut-Kurulum.exe).Hash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: MeisterCut-Kurulum
+          path: cikti/MeisterCut-Kurulum.exe
+          if-no-files-found: error

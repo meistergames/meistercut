@@ -1,0 +1,7 @@
+__pycache__/
+ortam/
+build/
+dist/
+cikti/
+tarifler/
+rapor.txt

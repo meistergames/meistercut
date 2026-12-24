@@ -1,0 +1,39 @@
+MEISTERCUT - düğün çekimi düzenleme programı
+
+KURULUM (Windows 10/11, 64 bit)
+MeisterCut-Kurulum.exe dosyasına çift tıkla. Yönetici izni ve internet gerekmez.
+Windows "bilinmeyen yayıncı" uyarısı verirse: Ek bilgi > Yine de çalıştır.
+Güncelleme: yeni kurulum dosyasını çalıştır, kayıtlı tariflerin kalır.
+
+GÜVENLİK
+- Fotoğraf ve videolar bilgisayardan çıkmaz; program internete bağlanmaz.
+- Orijinaller yalnızca okunur, sonuç ayrı bir klasöre yazılır.
+- Program yalnızca bu bilgisayardan açılabilir, ağdaki başka cihazlar erişemez.
+
+KULLANIM
+1. Çekim klasörünü ve müziği seç, isimleri ve tarihi yaz.
+2. Soruları cevapla. Renkleri kendi görüntünde görüp seçersin.
+   Örnek videon varsa onu seç; renk, tempo ve süre kendiliğinden dolar.
+   Beğendiğin tarifi adıyla kaydet, sonraki çekimlerde listeden seç.
+3. Önizlemeye bak, "Hazırla ve teslim et"e bas.
+Sonuç, çekim klasörünün yanında "... - TESLIM" klasöründe çıkar.
+
+"EKLEMEK İSTEDİĞİN BİR ŞEY" KUTUSUNDA TANINAN İFADELER
+Renk:     doğal, sıcak, film havası, sinematik, pastel, koyu, siyah beyaz (hafif / çok)
+Tempo:    romantik, sakin, enerjik, "her sahne 3 saniye"
+Geçiş:    yumuşak geçiş, düz kesme, siyaha karartarak geçiş, beyaz geçiş
+Süre:     "3 dakikalık uzun film", "30 saniyelik Instagram klibi"
+Akış:     "Önce hazırlık, sonra nikah, sonra dans"
+          (görüntüler bu adlarda alt klasörlerde olmalı)
+Yazı:     Sonunda "Teşekkürler" yazsın / yazı olmasın
+Ses:      konuşmalar duyulsun / sadece müzik
+Diğer:    ağır çekim, titremeyi azalt, fotoğrafları da videoya ekle, videoları tek tek düzenle
+
+KALİTE
+- Fotoğraflar tam çözünürlükte, JPEG 97 kalitede çıkar. RAW ve HEIC okunur.
+- Videolar tek kez, yüksek kalitede (H.264, CRF 16) kodlanır.
+- Ağır çekim yalnızca 50/60 kare ve üstü çekimlerde uygulanır.
+- LOG çekimleri (S-Log, C-Log gibi) önce normal renge çevirip ver.
+
+Müziğin kullanım hakkı sende olmalı; Instagram telifli müziği susturabilir.
+Yazı tipleri: Great Vibes, Cormorant Garamond (SIL Open Font License, fontlar klasöründe).
