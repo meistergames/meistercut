@@ -276,6 +276,8 @@ def planla(bolumler, ayar, r, tur, fps, muzikler, baslik):
     if len(ham) == 1:
         ham[0]["S"] = max(ham[0]["S"], min(hedef, ham[0]["k"]["sure"]) if ham[0]["k"]["tur"] == "video" else 5)
     ic, dis = GEC[r["gecis"]]
+    if tur != "film" and dis[0] == "fadeblack":   # kısa videoda karartma akışı böler
+        dis = ("fade", .5)
     olc = [1.0]
 
     def kur(v):

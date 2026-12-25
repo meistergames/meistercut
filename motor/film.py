@@ -119,7 +119,7 @@ def yazi_katmanlari(stil, metin, alt, W, H, tmp, ad):
         _golgeli(im, W, H).save(Path(tmp) / f"{ad}0.png"); son.append(f"{ad}0.png")
     if alt:
         im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-        g = _font("jost.ttf", 400, min(W * .036, H * .04)) if stil == "modern" else _font("cormorantgaramond_CormorantGaramond.ttf", 600, min(W * .046, H * .052))
+        g = _font("jost.ttf", 400, W * .046 if H > W else H * .04) if stil == "modern" else _font("cormorantgaramond_CormorantGaramond.ttf", 600, W * .06 if H > W else H * .052)
         ara2 = g.size * .24; en = sum(d.textlength(c, font=g) + ara2 for c in alt) - ara2
         y = y0 + (len(satir) - 1) * ara + (b * .82 if metin else 0); x = W / 2 - en / 2
         if stil in ("klasik", "italik") and metin:
