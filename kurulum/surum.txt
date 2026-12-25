@@ -1,2 +1,2 @@
-VSVersionInfo(ffi=FixedFileInfo(filevers=(1,0,0,0), prodvers=(1,0,0,0)),
- kids=[StringFileInfo([StringTable('041f04b0', [StringStruct('FileDescription','MeisterCut'), StringStruct('ProductName','MeisterCut'), StringStruct('FileVersion','1.0.0'), StringStruct('ProductVersion','1.0.0')])]), VarFileInfo([VarStruct('Translation',[0x041f,1200])])])
+VSVersionInfo(ffi=FixedFileInfo(filevers=(2,0,0,0), prodvers=(2,0,0,0)),
+ kids=[StringFileInfo([StringTable('041f04b0', [StringStruct('FileDescription','MeisterCut'), StringStruct('ProductName','MeisterCut'), StringStruct('FileVersion','2.0.0'), StringStruct('ProductVersion','2.0.0')])]), VarFileInfo([VarStruct('Translation',[0x041f,1200])])])

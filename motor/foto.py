@@ -1,5 +1,5 @@
 """Fotoğraf: tam çözünürlük, yüksek kaliteli JPEG, EXIF korunur."""
-import io
+import io, threading
 from pathlib import Path
 import numpy as np, cv2
 from PIL import Image, ImageOps, ImageCms
@@ -13,16 +13,20 @@ try:
 except ImportError:
     pass
 SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
-_yuz = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+MODEL = Path(__file__).parent.parent / "model" / "yuz.onnx"
+_yerel = threading.local()
 
 
 def yuzler(rgb):
-    """0-1 arası (merkez x, merkez y, genişlik) listesi"""
+    """0-1 arası (merkez x, merkez y, genişlik) listesi. Yan dönmüş yüzleri de bulur."""
     h, w = rgb.shape[:2]
-    o = 480 / max(h, w)
-    g = cv2.equalizeHist(cv2.cvtColor(cv2.resize(rgb, None, fx=o, fy=o, interpolation=cv2.INTER_AREA) if o < 1 else rgb, cv2.COLOR_RGB2GRAY))
-    b = _yuz.detectMultiScale(g, 1.15, 6, minSize=(24, 24))
-    return [((x + q / 2) / g.shape[1], (y + z / 2) / g.shape[0], q / g.shape[1]) for x, y, q, z in b]
+    o = min(1, 480 / max(h, w))
+    k = cv2.resize(rgb, (max(32, round(w * o)), max(32, round(h * o))), interpolation=cv2.INTER_AREA)
+    if not hasattr(_yerel, "y"):
+        _yerel.y = cv2.FaceDetectorYN.create("onnx", np.frombuffer(MODEL.read_bytes(), np.uint8), np.empty(0, np.uint8), (320, 320), .72, .3, 200)
+    _yerel.y.setInputSize((k.shape[1], k.shape[0]))
+    _, b = _yerel.y.detect(cv2.cvtColor(k, cv2.COLOR_RGB2BGR))
+    return [] if b is None else [(float((f[0] + f[2] / 2) / k.shape[1]), float((f[1] + f[3] / 2) / k.shape[0]), float(f[2] / k.shape[1])) for f in b if f[2] > 9]
 
 
 def oku(yol):

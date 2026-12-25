@@ -1,5 +1,5 @@
 """ffmpeg çağrıları, dosya tarama ve medya bilgisi. Orijinaller yalnızca okunur."""
-import os, re, subprocess, threading
+import os, re, subprocess, threading, time
 from pathlib import Path
 import numpy as np
 import imageio_ffmpeg
@@ -79,7 +79,8 @@ def bilgi(yol):
                  gecmeli=bool(re.search(r"top first|bottom first", s)))
         break
     m = re.search(r"creation_time\s*:\s*(\S+)", t)
-    d["zaman"] = m[1] if m else ""
+    # Kamerada saat yazmıyorsa dosyanın değişme zamanı kullanılır
+    d["zaman"] = m[1][:19] if m and m[1] > "1990" else time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(os.path.getmtime(yol)))
     return d
 
 
@@ -125,8 +126,9 @@ def kareler(b, fps, gen=320, bas=0.0, sure=None, yalniz_anahtar=False):
     return v[: n * gen * yuk * 3].reshape(n, yuk, gen, 3)
 
 
-def pcm(yol, hz=48000, kanal=2, bas=0.0, sure=None, hiz=1.0):
+def pcm(yol, hz=48000, kanal=2, bas=0.0, sure=None, hiz=1.0, suz=""):
     a = ["-ss", f"{bas:.4f}"] + (["-t", f"{sure:.4f}"] if sure else []) + ["-i", yol, "-vn"]
-    if abs(hiz - 1) > 0.01:
-        a += ["-af", f"atempo={max(0.5, hiz):.4f}"]
+    af = [x for x in (suz, f"atempo={max(0.5, hiz):.4f}" if abs(hiz - 1) > 0.01 else "") if x]
+    if af:
+        a += ["-af", ",".join(af)]
     return np.frombuffer(ff(a + ["-ac", kanal, "-ar", hz, "-f", "f32le", "-"]), np.float32).reshape(-1, kanal)

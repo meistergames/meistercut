@@ -1,7 +1,7 @@
 [Setup]
 AppId={{6E0B7C52-3C0B-4E53-9C39-4D1B0B7A6C11}
 AppName=MeisterCut
-AppVersion=1.0.0
+AppVersion=2.0.0
 AppPublisher=meistergames
 DefaultDirName={localappdata}\Programs\MeisterCut
 PrivilegesRequired=lowest

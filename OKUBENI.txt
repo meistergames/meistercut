@@ -3,7 +3,7 @@ MEISTERCUT - düğün çekimi düzenleme programı
 KURULUM (Windows 10/11, 64 bit)
 MeisterCut-Kurulum.exe dosyasına çift tıkla. Yönetici izni ve internet gerekmez.
 Windows "bilinmeyen yayıncı" uyarısı verirse: Ek bilgi > Yine de çalıştır.
-Güncelleme: yeni kurulum dosyasını çalıştır, kayıtlı tariflerin kalır.
+Güncelleme: yeni kurulum dosyasını çalıştır, düğünlerin ve stilin kalır.
 
 KURULUM (Mac: Apple işlemcili M1 ve üstü, macOS 14 ve üstü)
 1. MeisterCut-Mac.dmg dosyasını aç, MeisterCut simgesini Applications (Uygulamalar) klasörüne sürükle.
@@ -17,23 +17,14 @@ GÜVENLİK
 - Program yalnızca bu bilgisayardan açılabilir, ağdaki başka cihazlar erişemez.
 
 KULLANIM
-1. Çekim klasörünü ve müziği seç, isimleri ve tarihi yaz.
-2. Soruları cevapla. Renkleri kendi görüntünde görüp seçersin.
-   Örnek videon varsa onu seç; renk, tempo ve süre kendiliğinden dolar.
-   Beğendiğin tarifi adıyla kaydet, sonraki çekimlerde listeden seç.
-3. Önizlemeye bak, "Hazırla ve teslim et"e bas.
-Sonuç, çekim klasörünün yanında "... - TESLIM" klasöründe çıkar.
-
-"EKLEMEK İSTEDİĞİN BİR ŞEY" KUTUSUNDA TANINAN İFADELER
-Renk:     doğal, sıcak, film havası, sinematik, pastel, koyu, siyah beyaz (hafif / çok)
-Tempo:    romantik, sakin, enerjik, "her sahne 3 saniye"
-Geçiş:    yumuşak geçiş, düz kesme, siyaha karartarak geçiş, beyaz geçiş
-Süre:     "3 dakikalık uzun film", "30 saniyelik Instagram klibi"
-Akış:     "Önce hazırlık, sonra nikah, sonra dans"
-          (görüntüler bu adlarda alt klasörlerde olmalı)
-Yazı:     Sonunda "Teşekkürler" yazsın / yazı olmasın
-Ses:      konuşmalar duyulsun / sadece müzik
-Diğer:    ağır çekim, titremeyi azalt, fotoğrafları da videoya ekle, videoları tek tek düzenle
+1. "Yeni düğün"e bas, çekim klasörünü seç, isimleri ve tarihi yaz.
+   Hazırlık, Nikâh, İlk dans gibi alt klasörler varsa bölümler onlardan kurulur; yoksa çekim saatine bakılır.
+2. Hikâye: bölümleri bir kez gözden geçir. Yanlış yerdeki çekimi sürükle.
+   Bir çekime tıklayınca izler, "Mutlaka olsun", "Sesi duyulsun" ya da "Filmde kullanma" diyebilirsin.
+3. Stil: renk, isim yazısı, geçiş, müzik ve logonu seç. Sonraki düğünler aynı stille başlar.
+4. Önizleme ve teslim: önizlemeyi izle, "Hazırla ve teslim et"e bas.
+Sonuç, çekim klasörünün yanında "... - TESLIM" klasöründe çıkar:
+düğün filmi, Instagram klibi, hikâye ve düzenlenmiş fotoğraflar.
 
 KALİTE
 - Fotoğraflar tam çözünürlükte, JPEG 97 kalitede çıkar. RAW ve HEIC okunur.
@@ -41,5 +32,8 @@ KALİTE
 - Ağır çekim yalnızca 50/60 kare ve üstü çekimlerde uygulanır.
 - LOG çekimleri (S-Log, C-Log gibi) önce normal renge çevirip ver.
 
-Müziğin kullanım hakkı sende olmalı; Instagram telifli müziği susturabilir.
-Yazı tipleri: Great Vibes, Cormorant Garamond (SIL Open Font License, fontlar klasöründe).
+- Farklı kameraların saatleri birbirini tutmuyorsa çekim sırası karışabilir; bölümleri elle düzelt.
+
+Listedeki müzikler CC0 lisanslıdır, serbestçe kullanılır. Kendi eklediğin müziğin hakkı sende olmalı;
+Instagram telifli müziği susturabilir.
+Yazı tipleri: Great Vibes, Cormorant Garamond, Jost, Playfair Display, Hanken Grotesk (SIL Open Font License, fontlar klasöründe).

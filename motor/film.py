@@ -1,124 +1,17 @@
-"""Film: iyi anları seçer, müziğe dizer, renk/yazı/geçiş ekler. Görüntü tek kez, kaynaktan doğrudan kodlanır."""
-import math, shutil, tempfile, time, re, os
+"""Film: planlanan sahneleri renk, yazı, geçiş ve sesle birleştirir. Görüntü tek kez, kaynaktan doğrudan kodlanır."""
+import json, math, os, shutil, subprocess, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
-from . import renk, foto, muzik as ritim
-from .ortam import ff, bilgi, tara, kareler, rgb_giris, pcm, iptal, Iptal, Hata, RAW
-from .tarif import sade
+from . import dugun, foto, renk
+from .ortam import FF, _GIZLI, ff, bilgi, tara, kareler, rgb_giris, pcm, iptal, Iptal, Hata
 
 YAZI = Path(__file__).parent.parent / "fontlar"
-KOD = ["-c:v", "libx264", "-preset", "medium", "-crf", "16", "-profile:v", "high", "-pix_fmt", "yuv420p",
-       "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+KOD = ["-c:v", "libx264", "-preset", "medium", "-crf", "16", "-profile:v", "high"]
+HIZLI = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "24"]
+ORTAK = ["-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
 CIKIS = "scale=out_color_matrix=bt709:out_range=tv:flags=lanczos+accurate_rnd,format=yuv420p"
-
-
-def incele(b):
-    """Videonun küçük halini izler: netlik, titreme, ışık, yüz -> saniye başına puan."""
-    uzun = b["sure"] > 150
-    fps = 1 if uzun else 4
-    k = kareler(b, fps, 320, yalniz_anahtar=uzun)
-    if not len(k):
-        k = kareler(b, fps, 320)
-    if not len(k):
-        raise Hata("görüntü okunamadı")
-    g = [cv2.cvtColor(x, cv2.COLOR_RGB2GRAY) for x in k]
-    net = np.array([cv2.Laplacian(x, cv2.CV_32F).var() for x in g])
-    ort = np.array([x.mean() for x in g])
-    har = np.array([0.0] + [float(cv2.absdiff(g[i], g[i - 1]).mean()) for i in range(1, len(g))])
-    kay = [(0.0, 0.0)] + [cv2.phaseCorrelate(np.float32(g[i - 1]), np.float32(g[i]))[0] for i in range(1, len(g))]
-    kay = np.clip(np.array(kay), -40, 40)
-    titre = np.r_[0, np.hypot(*np.diff(kay, axis=0).T)] if len(kay) > 1 else np.zeros(1)
-    yuz = [foto.yuzler(x) if i % (1 if uzun else 2) == 0 else None for i, x in enumerate(k)]
-    for i in range(len(yuz)):
-        if yuz[i] is None:
-            yuz[i] = yuz[i - 1]
-    yv = np.array([min(1, len(y)) + min(.6, sum(f[2] for f in y) * 2) for y in yuz])
-    puan = .8 * net / (np.percentile(net, 90) + 1e-3) + .35 * np.log1p(net) / 6 + .8 * yv + .25 * np.minimum(har, 8) / 8 - .5 * np.minimum(titre, 12) / 12
-    puan -= 1.5 * ((ort < 14) | (ort > 243))
-    # İlk/son yarım saniyede kamera genelde oynar
-    m = max(1, int(fps * .5))
-    if len(puan) > 6 * m:
-        puan[:m] -= .5; puan[-m:] -= .5
-    b.update(puan=puan, pfps=fps, yuz=yuz, ornek=k[:: max(1, len(k) // 6)][:8], duz=renk.dengele(k[:: max(1, len(k) // 12)]))
-    return b
-
-
-def _pencereler(b, W, azami):
-    """Bir videodan üst üste binmeyen en iyi anlar: (puan, başlangıç)"""
-    f, n = b["pfps"], len(b["puan"])
-    w = max(1, min(n, round(W * f)))
-    c = np.convolve(b["puan"], np.ones(w) / w, "valid")
-    son = []
-    while len(son) < azami and len(c) and c.max() > -1e8:
-        i = int(np.argmax(c)); son.append((float(c[i]), i / f))
-        c[max(0, i - w):i + w] = -1e9
-    return son
-
-
-def _akis_sira(yol, kok, akis):
-    s = sade(str(Path(yol).relative_to(kok)))
-    for i, a in enumerate(akis):
-        a = sade(a)
-        if any(len(p) > 2 and p[:6] in s for p in a.split()) or a in s:
-            return i
-    return len(akis)
-
-
-def planla(klipler, fotolar, r, hedef, sahne, vurus, fps, dikey, yazi_var):
-    """Sahne listesi üretir: her biri kaynak, başlangıç, kare sayısı, hız."""
-    W = sahne * 1.5 + 1
-    n = max(2, round(hedef / sahne))
-    kay = list(klipler)
-    aday = []
-    grup = [kay[round(i * len(kay) / n):round((i + 1) * len(kay) / n)] for i in range(n)] if len(kay) > n else [[k] for k in kay]
-    if len(kay) > n:
-        for g in grup:
-            e = max(((*_pencereler(k, W, 1)[0], k) for k in g), key=lambda x: x[0])
-            aday.append((e[0], e[1], e[2]))
-    else:
-        yedek = []
-        for k in kay:
-            p = _pencereler(k, W, max(1, int(k["sure"] / W)))
-            aday.append((*p[0], k)); yedek += [(q - .15 * i, s, k) for i, (q, s) in enumerate(p[1:], 1)]
-        yedek.sort(key=lambda x: -x[0]); aday += yedek[:max(0, n - len(aday))]
-    if fotolar and (r["filmde_foto"] or len(aday) < n):
-        yer = min(len(fotolar), max(n - len(aday), n // 5 if r["filmde_foto"] else 0))
-        if len(aday) + yer > n and aday:
-            aday = sorted(aday, key=lambda x: -x[0])[:max(1, n - yer)]
-        for i in range(yer):
-            aday.append((0, 0.0, fotolar[int(i * len(fotolar) / yer)]))
-    aday.sort(key=lambda x: (x[2]["sira"], x[1]))
-    # Süreler: her kesme en yakın müzik vuruşuna
-    T = {"kesme": 0, "yumusak": .5 if not dikey else .3, "siyah": .8, "beyaz": .5}[r["gecis"]]
-    T = round(min(T, sahne / 4) * fps)
-    plan, t = [], 0.0
-    v = np.array(vurus) if len(vurus) else None
-    for i, (_, s, k) in enumerate(aday):
-        if t >= hedef - sahne * .3 and i > 0:
-            break
-        son = i == len(aday) - 1 or t + sahne >= hedef - sahne * .3
-        hiz = 1.0
-        if r["agir"] and k["tur"] == "video" and k["fps"] >= fps * 1.6:
-            hiz = max(.5, fps / k["fps"])
-        dolu = 1e9 if k["tur"] == "foto" else k["sure"] / hiz - .1
-        ist = max(sahne, (3.8 if dikey else 5.0) if yazi_var and i == 0 else 0, 3.0 if son and yazi_var else 0)
-        bit = t + min(ist, dolu - T / fps)
-        if v is not None and not son:
-            u = v[(v > t + max(.7, 2 * T / fps)) & (v < t + dolu - T / fps)]
-            if len(u):
-                bit = float(u[np.argmin(np.abs(u - bit))])
-        N = max(round(bit * fps) - round(t * fps), 2 * T + 2, 6) + (0 if son else T)
-        if k["tur"] == "video":
-            s = float(np.clip(s, 0, max(0, k["sure"] - N / fps * hiz - .05)))
-        plan.append(dict(k=k, bas=s, N=N, hiz=hiz)); t += (N - (0 if son else T)) / fps
-        if son:
-            break
-    # Aynı videodan art arda gelen sahneler çakışmasın
-    for a, b in zip(plan, plan[1:]):
-        if a["k"] is b["k"] and a["k"]["tur"] == "video":
-            b["bas"] = float(np.clip(a["bas"] + a["N"] / fps * a["hiz"], b["bas"], max(b["bas"], b["k"]["sure"] - b["N"] / fps * b["hiz"] - .05)))
-    return plan, T
 
 
 def _odak(k, bas, sure):
@@ -163,10 +56,7 @@ def _foto_klip(s, W, H, fps, tmp, ad):
         zemin = cv2.convertScaleAbs(zemin, alpha=.6)
     taban = (H / h) if dar else max(W / w, H / h)
     yon = 1 if s["no"] % 2 == 0 else -1
-    kare = []
     cikis = Path(tmp) / f"{ad}.mkv"
-    import subprocess
-    from .ortam import FF, _GIZLI
     p = subprocess.Popen([FF, "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
                           "-vf", CIKIS.replace("yuv420p", "yuv444p"), "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-colorspace", "bt709", str(cikis)],
                          stdin=subprocess.PIPE, **_GIZLI)
@@ -191,60 +81,107 @@ def _foto_klip(s, W, H, fps, tmp, ad):
     return cikis
 
 
-def _yazi_png(metin, alt, W, H, yol):
+# ---------- Yazılar ----------
+STIL = {   # isim yazısı, kalınlık, boy; tarih yazısı
+    "el": ("greatvibes_GreatVibes-Regular.ttf", None, 1.0), "klasik": ("cormorantgaramond_CormorantGaramond.ttf", 500, .86),
+    "modern": ("jost.ttf", 300, .66), "italik": ("playfair-italik.ttf", 500, .74)}
+
+
+def _font(ad, kal, boy):
+    f = ImageFont.truetype(str(YAZI / ad), max(8, int(boy)))
+    if kal:
+        f.set_variation_by_axes([kal])
+    return f
+
+
+def _golgeli(im, W, H, guc=.5):
+    a = im.getchannel("A").resize((W // 4, H // 4)).filter(ImageFilter.GaussianBlur(H / 260)).resize((W, H)).point(lambda v: int(min(255, v * 1.2) * guc))
+    z = Image.new("RGBA", (W, H), (0, 0, 0, 0)); z.putalpha(a)
+    return Image.alpha_composite(z, im)
+
+
+def yazi_katmanlari(stil, metin, alt, W, H, tmp, ad):
+    """İsim ve tarih ayrı katman: önce isim, ardından tarih belirir."""
+    dosya, kal, oran = STIL[stil]; son = []
+    b = min(W * .13, H * .17) * oran; cy = H * (.56 if H > W else .54)
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    b = min(W * .13, H * .17)
-    while True:
-        f = ImageFont.truetype(str(YAZI / "greatvibes_GreatVibes-Regular.ttf"), int(b))
-        if d.textlength(metin, font=f) <= W * .82 or b < 24:
-            break
-        b *= .94
-    cy = H * .6
+    satir = [metin]
+    if H > W and " & " in metin and stil != "el":   # dikeyde isimler alt alta
+        x, y = metin.split(" & ", 1); satir = [x, "&", y]
+        b *= 1.25
+    while b > 14 and max(d.textlength(t, font=_font(dosya, kal, b)) for t in satir) > W * .82:
+        b *= .95
+    f = _font(dosya, kal, b); ara = b * (1.02 if stil != "modern" else 1.2)
+    y0 = cy - ara * (len(satir) - 1) / 2
+    for i, t in enumerate(satir):
+        d.text((W / 2, y0 + i * ara), t, font=_font(dosya, kal, b * .7) if t == "&" else f, fill=(255, 252, 246, 255), anchor="mm")
     if metin:
-        d.text((W / 2, cy), metin, font=f, fill=(255, 252, 246, 255), anchor="mm")
+        _golgeli(im, W, H).save(Path(tmp) / f"{ad}0.png"); son.append(f"{ad}0.png")
     if alt:
-        g = ImageFont.truetype(str(YAZI / "cormorantgaramond_CormorantGaramond.ttf"), int(min(W * .042, H * .055)))
-        g.set_variation_by_axes([500])
-        alt = alt.replace("i", "İ").upper() if re.search("[ığşçİ]|ocak|mart|nisan|haziran|temmuz|eylül|ekim|kasım|aralık|mayıs|ağustos|şubat", alt.lower()) else alt.upper()
-        ara = g.size * .22
-        en = sum(d.textlength(c, font=g) + ara for c in alt) - ara
-        x, y = W / 2 - en / 2, cy + (b * .78 if metin else 0)
+        im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        g = _font("jost.ttf", 400, min(W * .036, H * .04)) if stil == "modern" else _font("cormorantgaramond_CormorantGaramond.ttf", 600, min(W * .046, H * .052))
+        ara2 = g.size * .24; en = sum(d.textlength(c, font=g) + ara2 for c in alt) - ara2
+        y = y0 + (len(satir) - 1) * ara + (b * .82 if metin else 0); x = W / 2 - en / 2
+        if stil in ("klasik", "italik") and metin:
+            for s in (-1, 1):
+                d.line([(W / 2 + s * (en / 2 + g.size), y), (W / 2 + s * (en / 2 + g.size * 3.4), y)], fill=(255, 252, 246, 190), width=max(1, H // 900))
         for c in alt:
-            d.text((x, y), c, font=g, fill=(255, 252, 246, 235), anchor="lm"); x += d.textlength(c, font=g) + ara
-    a = im.getchannel("A").resize((W // 4, H // 4)).filter(ImageFilter.GaussianBlur(H / 300)).resize((W, H)).point(lambda v: int(min(255, v * 1.1) * .55))
-    z = Image.new("RGBA", (W, H), (0, 0, 0, 0)); z.putalpha(a.point(lambda v: min(255, v + 42)))   # görüntü hafif kararır, yazı okunur
-    Image.alpha_composite(z, im).save(yol)
+            d.text((x, y), c, font=g, fill=(255, 252, 246, 240), anchor="lm"); x += d.textlength(c, font=g) + ara2
+        _golgeli(im, W, H, .7).save(Path(tmp) / f"{ad}1.png"); son.append(f"{ad}1.png")
+    return son
 
 
-def filmi_yap(plan, T, r, W, H, fps, muz, isim, tarih, hedef_dosya, tmp, havuz, adim):
-    tmp = Path(tempfile.mkdtemp(dir=tmp)); n = len(plan)
-    fs = f"{fps:.6f}"
-    for i, s in enumerate(plan):
-        s["no"] = i
-        d = s["k"]["duz"]
-        renk.cube_yaz(tmp / f"r{i}.cube", d, r, havuz)
-        if s["k"]["tur"] == "foto":
+def _imza_karti(logo, W, H, yol):
+    """Fotoğrafçının logosu: koyu logo açık zemine, açık logo koyu zemine oturur."""
+    im = Image.open(logo).convert("RGBA"); a = np.asarray(im)
+    if a[..., 3].min() > 250:
+        zemin = tuple(int(v) for v in np.median(np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]]), 0)[:3])
+    else:
+        l = a[..., :3][a[..., 3] > 128]
+        zemin = (14, 14, 16) if len(l) == 0 or (l @ renk.LUMA).mean() > 110 else (247, 245, 242)
+    k = im.getbbox() if a[..., 3].min() > 250 else im.getchannel("A").getbbox()
+    im = im.crop(k); o = min(W * .34 / im.width, H * .26 / im.height) * (1.5 if H > W else 1)
+    im = im.resize((max(1, round(im.width * o)), max(1, round(im.height * o))), Image.LANCZOS)
+    z = Image.new("RGBA", (W, H), (*zemin, 255)); z.alpha_composite(im, ((W - im.width) // 2, (H - im.height) // 2)); z.convert("RGB").save(yol)
+
+
+def _isik(W, H, n, yol, no):
+    """Işık sızması: sıcak ışık kareyi bir yandan diğerine yalar geçer."""
+    w, h = W // 8, H // 8; y, x = np.mgrid[0:h, 0:w].astype(np.float32); x /= w; y /= h; kare = []
+    yon = 1 if no % 2 else -1
+    for i in range(n):
+        q = (i + .5) / n; m = q * 1.7 - .35; m = m if yon > 0 else 1 - m; g = np.sin(np.pi * q) ** .8
+        a = np.exp(-((x - m + (y - .5) * .35 * yon) / .30) ** 2) + .5 * np.exp(-(((x - m * .8 - .1) / .5) ** 2 + ((y - .25) / .6) ** 2))
+        a = np.clip(a * g, 0, 1)[..., None]
+        kare.append((np.clip(a ** np.array([.62, 1.15, 2.3], np.float32), 0, 1) * np.array([255, 226, 176], np.float32)).astype(np.uint8))
+    ff(["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", 25, "-i", "-", "-c:v", "ffv1", yol], girdi=np.stack(kare).tobytes())
+
+
+# ---------- Montaj ----------
+def filmi_yap(plan, muz, r, W, H, fps, isim, tarih, hedef_dosya, tmp, havuz, adim, hizli=False, logo=""):
+    tmp = Path(tempfile.mkdtemp(dir=tmp)); n = len(plan); fs = f"{fps:.6f}"; kod = [*(HIZLI if hizli else KOD), *ORTAK]
+    acilis = r["yazi"] and bool(r["acilis"] or isim or tarih) and n > 0
+    kapanis = r["yazi"] and bool(r["kapanis"] or isim) and n > 2
+    ay = yazi_katmanlari(r["yazi_stil"], r["acilis"] or isim, tarih, W, H, tmp, "a") if acilis else []
+    ky = yazi_katmanlari(r["yazi_stil"], r["kapanis"] or isim, isim if r["kapanis"] else "", W, H, tmp, "k") if kapanis else []
+    gren = renk.gren_miktari(r)
+
+    def hazirla(i):
+        s = plan[i]; s["no"] = i; k = s["k"]
+        renk.cube_yaz(tmp / f"r{i}.cube", k.get("duz_e") or k["duz"], r, havuz)
+        s.pop("ara", None)
+        if k["tur"] == "foto":
             s["ara"] = _foto_klip(s, W, H, fps, tmp, f"f{i}")
-        elif r["sabitle"]:
-            k = s["k"]; sur = s["N"] / fps * s["hiz"] + .1
-            gir = ["-ss", f"{s['bas']:.4f}", "-t", f"{sur:.4f}", "-i", k["yol"], "-an"]
+        elif r["sabitle"] and not hizli:
+            sur = s["N"] / fps * s["hiz"] + .1; gir = ["-ss", f"{s['bas']:.4f}", "-t", f"{sur:.4f}", "-i", k["yol"], "-an"]
             hz = f"setpts=(PTS-STARTPTS)/{s['hiz']:.5f},fps={fs},"
             ff(gir + ["-vf", hz + f"vidstabdetect=shakiness=6:accuracy=12:fileformat=ascii:result=s{i}.trf", "-f", "null", "-"], cwd=tmp)
             ff(gir + ["-vf", hz + f"vidstabtransform=input=s{i}.trf:smoothing=18:optzoom=1:interpol=bicubic,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", f"s{i}.mkv"], cwd=tmp)
             s["ara"] = tmp / f"s{i}.mkv"
-    yz = r["yazi"]
-    ust = r["acilis"] or isim
-    acilis, kapanis = yz and bool(ust or tarih), yz and bool(r["kapanis"] or isim)
-    if acilis:
-        _yazi_png(ust, tarih, W, H, tmp / "a.png")
-    if kapanis:
-        _yazi_png(r["kapanis"] or isim, isim if r["kapanis"] else "", W, H, tmp / "k.png")
-    gren = renk.gren_miktari(r)
 
     def giris(s, a, b, j):
         """[a,b) karelerinin girişi ve süzgeci"""
-        k = s["k"]
-        m = b - a
+        k = s["k"]; m = b - a
         ox, oy = _odak(k, s["bas"], s["N"] / fps * s["hiz"])
         if "ara" in s:
             b2 = dict(yol=str(s["ara"]), matris="bt709" if k["tur"] == "foto" else k["matris"], hdr=k.get("hdr"))
@@ -264,104 +201,116 @@ def filmi_yap(plan, T, r, W, H, fps, muz, isim, tarih, hedef_dosya, tmp, havuz, 
                  f"colorchannelmixer=rr=0.6:gg=0.6:bb=0.6,scale={W}:{H}:flags=bicubic,setsar=1[z{j}];[z{j}][q{j}]overlay=(W-w)/2:0:format=gbrp")
         return g, z + f",tpad=stop_mode=clone:stop_duration=3,trim=end_frame={m},setpts=PTS-STARTPTS"
 
-    def son_suz(boy, no):
-        e = [CIKIS]
-        if r["vinyet"]:
-            e.append("vignette=a=PI/7")
-        if r["keskin"]:
-            e.append("unsharp=5:5:0.45:5:5:0")
-        if gren:
-            e.append(f"noise=c0s={max(1, round(gren * 9))}:c0f=t")
-        return ",".join(e)
+    e = ([CIKIS] + (["vignette=a=PI/7"] if r["vinyet"] else []) + (["unsharp=5:5:0.45:5:5:0"] if r["keskin"] else [])
+         + ([f"noise=c0s={max(1, round(gren * 9))}:c0f=t"] if gren else []))
+    son_suz = ",".join(e)
 
-    parca = []
-    toplam = 2 * n - 1 if T else n
+    def yaz(no, m, gir, z):
+        ff([*gir, "-filter_complex", z, "-map", "[o]", "-frames:v", m, "-r", fs, *kod, "-video_track_timescale", "90000", f"p{no}.mp4"], cwd=tmp)
+
+    def govde(no, i):
+        s = plan[i]; bas, bit = (plan[i - 1]["T"] if i else 0), s["N"] - s["T"]; m = bit - bas; sn = m / fps
+        g, z = giris(s, bas, bit, 0); z += "," + son_suz; ek, j = [], 1
+        for katman, bs in ((ay if i == 0 else [], .5), (ky if i == n - 1 else [], max(.1, sn * .15))):
+            for q, png in enumerate(katman):
+                st = bs + q * .55; ek += ["-loop", "1", "-framerate", fs, "-t", f"{sn + .2:.3f}", "-i", png]
+                cik = f",fade=out:st={max(st + 1, sn - .9):.3f}:d=0.7:alpha=1" if i == 0 else ""
+                z += f"[v{j}];[{j}:v]format=rgba,fade=in:st={st:.3f}:d=0.9:alpha=1{cik}[t{j}];[v{j}][t{j}]overlay=0:'{H * .014:.1f}*pow(1-min(1,max(0,(t-{st:.3f})/1.5)),3)':format=yuv420:eof_action=repeat"; j += 1
+        if i == 0: z += ",fade=in:st=0:d=0.7"
+        if i == n - 1: z += f",fade=out:st={max(0, sn - 1.1):.3f}:d=1.1"
+        yaz(no, m, [*g, *ek], z + ",format=yuv420p[o]")
+
+    def gecis(no, i):
+        s = plan[i]; T = s["T"]; g1, z1 = giris(s, s["N"] - T, s["N"], 0); g2, z2 = giris(plan[i + 1], 0, T, 1); ek = []
+        # xfade son karede tam B'ye varır; süreyi bir kare uzun tutmak ek yerini pürüzsüz yapar
+        z = f"{z1},{CIKIS}[a];{z2},{CIKIS}[b];[a]settb=1/90000[a1];[b]settb=1/90000[b1];[a1][b1]xfade=transition={'fade' if s['gec'] == 'isik' else s['gec']}:duration={T / fps:.5f}:offset=0"
+        if s["gec"] == "isik":
+            _isik(W, H, T, tmp / f"i{i}.mkv", i); ek = ["-i", f"i{i}.mkv"]
+            z += f",format=gbrp[x];[2:v]setpts=N/{fs}/TB,fps={fs},scale={W}:{H}:flags=bicubic,format=gbrp[y];[x][y]blend=all_mode=screen:shortest=1"
+        yaz(no, T, [*g1, *g2, *ek], z + f",{son_suz},format=yuv420p[o]")
+
+    isler, boy = [], []
     for i, s in enumerate(plan):
-        bas, bit = (T if i else 0), s["N"] - (T if i < n - 1 else 0)
-        m = bit - bas
-        g, z = giris(s, bas, bit, 0)
-        z += "," + son_suz(m, i)
-        ek = []
-        sn = m / fps
-        if i == 0 and acilis:
-            ek = ["-loop", "1", "-framerate", fs, "-t", f"{sn + .2:.3f}", "-i", "a.png"]
-            z += f"[v];[1:v]format=rgba,fade=in:st=0.5:d=0.8:alpha=1,fade=out:st={max(1.6, sn - .9):.3f}:d=0.7:alpha=1[t];[v][t]overlay=0:0:format=yuv420:eof_action=repeat"
-        if i == n - 1 and kapanis and n > 1:
-            ek = ["-loop", "1", "-framerate", fs, "-t", f"{sn + .2:.3f}", "-i", "k.png"]
-            z += f"[v];[1:v]format=rgba,fade=in:st={max(.1, sn * .2):.3f}:d=0.7:alpha=1[t];[v][t]overlay=0:0:format=yuv420:eof_action=repeat"
-        if i == 0:
-            z += ",fade=in:st=0:d=0.6"
-        if i == n - 1:
-            z += f",fade=out:st={max(0, sn - 1):.3f}:d=1"
-        z += ",format=yuv420p[o]"
-        ff([*g, *ek, "-filter_complex", z, "-map", "[o]", "-frames:v", m, "-r", fs, *KOD, "-video_track_timescale", "90000", f"p{len(parca)}.mp4"], cwd=tmp)
-        parca.append(m); adim(len(parca) / (toplam + 1))
-        if T and i < n - 1:
-            g1, z1 = giris(s, s["N"] - T, s["N"], 0)
-            g2, z2 = giris(plan[i + 1], 0, T, 1)
-            tur = {"yumusak": "fade", "siyah": "fadeblack", "beyaz": "fadewhite"}[r["gecis"]]
-            # xfade son karede tam B'ye varır; süreyi bir kare uzun tutmak ek yerini pürüzsüz yapar
-            z = f"{z1},{CIKIS}[a];{z2},{CIKIS}[b];[a]settb=1/90000[a1];[b]settb=1/90000[b1];[a1][b1]xfade=transition={tur}:duration={T / fps:.5f}:offset=0,{son_suz(T, i)},format=yuv420p[o]"
-            ff([*g1, *g2, "-filter_complex", z, "-map", "[o]", "-frames:v", T, "-r", fs, *KOD, "-video_track_timescale", "90000", f"p{len(parca)}.mp4"], cwd=tmp)
-            parca.append(T); adim(len(parca) / (toplam + 1))
-    (tmp / "liste.txt").write_text("".join(f"file 'p{i}.mp4'\nduration {m / fps:.7f}\n" for i, m in enumerate(parca)))
-    sesler(plan, T, r, fps, muz, sum(parca) / fps, tmp)
+        isler.append((govde, i)); boy.append(s["N"] - s["T"] - (plan[i - 1]["T"] if i else 0))
+        if s["T"]:
+            isler.append((gecis, i)); boy.append(s["T"])
+    if logo:
+        m = round(2.8 * fps); _imza_karti(logo, W, H, tmp / "logo.png")
+        isler.append((lambda no, i: yaz(no, m, ["-loop", "1", "-framerate", fs, "-t", "3.2", "-i", "logo.png"],
+                                       f"[0:v]{CIKIS},setsar=1,fade=in:st=0.1:d=0.7,fade=out:st=2.1:d=0.6,format=yuv420p[o]"), 0)); boy.append(m)
+    bitti = [0]
+    def yap(f, *a):
+        if iptal.is_set():
+            raise Iptal()
+        f(*a); bitti[0] += 1
+    with ThreadPoolExecutor(max(1, min(4, (os.cpu_count() or 2) // (2 if hizli else 4)))) as h:
+        for liste in ([(hazirla, i) for i in range(n)], [(f, no, i) for no, (f, i) in enumerate(isler)]):
+            bek = [h.submit(yap, *x) for x in liste]
+            try:
+                for b in bek:
+                    b.result(); adim(min(1, bitti[0] / (n + len(isler) + 1)))
+            except BaseException:
+                for b in bek:
+                    b.cancel()
+                raise
+    (tmp / "liste.txt").write_text("".join(f"file 'p{i}.mp4'\nduration {m / fps:.7f}\n" for i, m in enumerate(boy)))
+    sesler(plan, muz, r, fps, sum(boy) / fps, 2.8 if logo else 0, tmp)
     ff(["-f", "concat", "-safe", "0", "-i", "liste.txt", "-i", "ses.wav", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "320k",
         "-movflags", "+faststart", hedef_dosya], cwd=tmp)
     shutil.rmtree(tmp, ignore_errors=True)
-    return sum(parca) / fps
+    return sum(boy) / fps
 
 
+# ---------- Ses ----------
 def _rampa(n, a, b):
-    z = np.ones(n, np.float32)
-    a, b = min(a, n // 2), min(b, n // 2)
+    z = np.ones(n, np.float32); a, b = min(a, n // 2), min(b, n // 2)
     if a: z[:a] = np.sin(np.linspace(0, np.pi / 2, a))
     if b: z[-b:] = np.minimum(z[-b:], np.cos(np.linspace(0, np.pi / 2, b)))
     return z[:, None]
 
 
-def sesler(plan, T, r, fps, muz, sure, tmp):
-    hz = 48000; n = int(sure * hz)
-    ort, mz = np.zeros((n, 2), np.float32), np.zeros((n, 2), np.float32)
-    ses = r["ses"] if muz else "acik"
-    if ses != "yok":
-        t = 0
-        for s in plan:
-            k = s["k"]
-            if k.get("ses") and (s["hiz"] > .99 or ses == "kisik"):
-                a = pcm(k["yol"], hz, 2, s["bas"], s["N"] / fps * s["hiz"], s["hiz"])
-                p = int(t / fps * hz); a = a[: n - p]
-                e = max(int(T / fps * hz), int(.04 * hz))
-                ort[p:p + len(a)] += a * _rampa(len(a), e, e)
-            t += s["N"] - T
-        sv = np.sqrt((ort ** 2).mean()) + 1e-6
-        ort *= min(4, .09 / sv)
+def sesler(plan, muz, r, fps, sure, kart, tmp):
+    """Müzik önde; seçilen konuşmalarda müzik geri çekilir, söz temizlenip öne alınır."""
+    hz = 48000; n = int(sure * hz); x = np.zeros((n, 2), np.float32)
+    t = 0.0
+    for i, s in enumerate(plan):
+        k, L = s["k"], s["N"] / fps
+        if k.get("ses") and k["tur"] == "video" and (s["soz"] or r["ortam"] or not muz):
+            a = pcm(k["yol"], hz, 2, s["bas"], L * s["hiz"], s["hiz"], "highpass=f=90,afftdn=nr=10:nf=-32" if s["soz"] else "")
+            p = int(t * hz); a = a[: n - p]
+            if len(a) > hz // 5:
+                g = np.sqrt((a ** 2).mean()) + 1e-6
+                if s["soz"]:   # sessiz aralar değil, konuşulan yerler ölçü alınır
+                    b = hz // 10; q = np.sqrt((a[: len(a) // b * b] ** 2).mean(1).reshape(-1, b).mean(1)); g = np.percentile(q, 75) + 1e-6
+                a = a * min(12 if s["soz"] else 4, (.15 if s["soz"] else .09 if not muz else .02) / g)
+                e1 = max(int((plan[i - 1]["T"] if i else 0) / fps * hz), int(.12 * hz)); e2 = max(int(s["T"] / fps * hz), int(.12 * hz))
+                x[p:p + len(a)] += np.clip(a, -.95, .95) * _rampa(len(a), e1, e2)
+        t += (s["N"] - s["T"]) / fps
     if muz:
-        p = 0; i = 0
-        while p < n:
-            a = pcm(muz[i % len(muz)], hz, 2); i += 1
-            if len(a) < hz:
-                break
-            g = int(2 * hz)
-            a = a[: n - p]
-            mz[p:p + len(a)] += a * _rampa(len(a), 0 if p == 0 else g, g if p + len(a) < n else 0)
-            p += max(len(a) - g, hz)
-            if p + g >= n:
-                break
-        mz *= .12 / (np.sqrt((mz ** 2).mean()) + 1e-6)
-        if ses == "acik":   # konuşma varken müzik geri çekilir
-            b = hz // 10
-            e = np.sqrt(np.add.reduceat((ort ** 2).mean(1), np.arange(0, n, b)) / b)
-            e = np.convolve(np.clip(e / .05, 0, 1), np.ones(9) / 9, "same")
-            mz *= np.interp(np.arange(n), np.arange(len(e)) * b, 1 - .78 * e).astype(np.float32)[:, None]
-        elif ses == "kisik":
-            ort *= .22
-    x = (ort + mz) * _rampa(n, int(.05 * hz), int(1.6 * hz))
-    if np.abs(x).max() < 1e-4:
-        af = "anull"
-    else:
-        af = "loudnorm=I=-14:TP=-1.5:LRA=11"
-    ff(["-f", "f32le", "-ar", hz, "-ac", 2, "-i", "-", "-af", af, "-ar", hz, "-c:a", "pcm_s24le", "ses.wav"], cwd=tmp, girdi=x.astype(np.float32).tobytes())
+        mz = np.zeros((n, 2), np.float32); g = 2 * hz
+        for i, (yol, o, p) in enumerate(muz):
+            p = int(p * hz)
+            if p >= n: break
+            a = pcm(yol, hz, 2, o)[: n - p]
+            a = a * (.13 / (np.sqrt((a ** 2).mean()) + 1e-6))
+            mz[p:p + len(a)] += a * _rampa(len(a), g if i else int(.05 * hz if o < .1 else 1.2 * hz), g if p + len(a) < n else 0)
+        zs = np.arange(0, n, 480) / hz; zarf = np.ones(len(zs))
+        for s in plan:
+            if s["soz"]:
+                a, b = s["t"], s["t"] + s["N"] / fps
+                zarf = np.minimum(zarf, np.interp(zs, [a - .5, a + .3, b - .5, b + .9], [1, .13, .13, 1]))
+        mz *= np.repeat(zarf, 480)[:n, None].astype(np.float32)
+        x += mz
+    x *= _rampa(n, int(.05 * hz), int((1.8 + kart * .8) * hz))
+    ff(["-f", "f32le", "-ar", hz, "-ac", 2, "-i", "-", "-c:a", "pcm_f32le", "ham.wav"], cwd=tmp, girdi=x.tobytes())
+    af = "anull"
+    if np.abs(x).max() > 1e-3:   # önce ölç, sonra tek kazançla getir: müzikle söz arasındaki denge bozulmaz
+        c = subprocess.run([FF, "-hide_banner", "-i", "ham.wav", "-af", "loudnorm=print_format=json", "-f", "null", "-"], cwd=tmp, capture_output=True, stdin=subprocess.DEVNULL, **_GIZLI).stderr.decode("utf8", "replace")
+        try:
+            i = float(json.loads(c[c.rindex("{"):c.rindex("}") + 1])["input_i"]); af = f"volume={min(20, max(-20, -14.5 - i)):.2f}dB,alimiter=limit=0.84:level=false:attack=4:release=80"
+        except (ValueError, KeyError):
+            pass
+    ff(["-i", "ham.wav", "-af", af, "-ar", hz, "-c:a", "pcm_s24le", "ses.wav"], cwd=tmp)
 
 
 def tek_video(b, r, hedef, tmp, havuz):
@@ -396,12 +345,70 @@ def foto_ornekleri(yollar, azami=24):
     return o
 
 
-def teslim(klasor, isim, tarih, muzikler, r, bildir):
-    """Tek tuş: klasör -> düzenlenmiş fotoğraflar, uzun film, Instagram klibi."""
-    kok = Path(klasor).resolve(); s = tara(kok); notlar = []
-    muz = [m for m in (muzikler or s["muzik"]) if m]
-    if not s["foto"] and not s["video"]:
-        raise Hata("Bu klasörde fotoğraf veya video bulunamadı.")
+# ---------- Teslim ----------
+def kare_hizi(klip):
+    f = [round(k["fps"], 3) for k in klip] or [25.0]; fps = max(set(f), key=f.count)
+    while fps > 31:   # 50/60 kare çekim, akıcı ağır çekim için 25/30'a iner
+        fps /= 2
+    return {23.98: 24000 / 1001, 23.976: 24000 / 1001, 29.97: 30000 / 1001}.get(round(fps, 3), fps)
+
+
+def foto_oku(y):
+    """Filmde kullanılacak fotoğrafın bilgisi"""
+    a, _ = foto.oku(y); z = min(1, 640 / max(a.shape))
+    q = cv2.resize(a, None, fx=z, fy=z, interpolation=cv2.INTER_AREA); q = q if q.dtype == np.uint8 else (q >> 8).astype(np.uint8)
+    return dict(tur="foto", yol=y, w=a.shape[1], h=a.shape[0], yuz=foto.yuzler(q), duz=renk.dengele(q), ornek=cv2.resize(q, (160, 107))[None], iz=cv2.resize(q, (12, 8), interpolation=cv2.INTER_AREA), sure=1e9, fps=25, ses=False)
+
+
+TUR = {"film": ("Düğün filmi", "Düğün filmi.mp4"), "klip": ("Instagram klibi", "Instagram/Klip.mp4"), "hikaye": ("Hikâye", "Instagram/Hikâye.mp4")}
+
+
+def hazirlik(p, r, onbellek, bildir, u0, u1):
+    """Projedeki çekimleri (saklanan incelemeden) okur, bölümlere dizer."""
+    hep = [y for b in p["bolumler"] for y in b["klip"]]; nerede, notlar = {}, []
+    for i, y in enumerate(hep):
+        bildir("Çekimler okunuyor", u0 + (u1 - u0) * i / len(hep), Path(y).name)
+        try:
+            nerede[y] = foto_oku(y) if y in p.get("fotolar_filmde", []) else dugun.incele(y, onbellek)
+        except (Hata, OSError) as e:
+            notlar.append(f"{Path(y).name} atlandı: {str(e)[:120]}")
+    bl = [(b["ad"], [nerede[y] for y in b["klip"] if y in nerede]) for b in p["bolumler"]]
+    dugun.renkleri_esle([l for _, l in bl])
+    return bl, notlar
+
+
+def bir_film(p, bl, r, tur, hedef, tmp, havuz, adim, hizli=False):
+    klip = [k for _, l in bl for k in l if k["tur"] == "video"]; fps = kare_hizi(klip)
+    if tur == "film":
+        ya = [k["h"] for k in klip if k["w"] > k["h"]]; hh = max(set(ya), key=ya.count) if ya else 1080
+        H = 2160 if hh >= 2000 else 1440 if hh >= 1440 else 1080; W = H * 16 // 9
+    else:
+        W, H = 1080, 1920
+    if hizli:
+        W, H = (960, 540) if tur == "film" else (540, 960)
+    baslik = r["yazi"] and bool(p["isim"] or p["tarih"] or r["acilis"])
+    plan, muz, notlar = dugun.planla(bl, p["ayar"], r, tur, fps, p["muzik"], baslik)
+    if tur != "film" and any(k["h"] < 1600 and k["w"] > k["h"] for k in klip):
+        notlar.append("Dikey videolar: 4K olmayan yatay çekimler dikeye kırpılırken büyütülür ve biraz yumuşar.")
+    logo = r["logo"] if r["logo"] and tur != "hikaye" and Path(r["logo"]).is_file() else ""
+    sn = filmi_yap(plan, muz, r, W, H, fps, p["isim"], p["tarih"], hedef, tmp, havuz, adim, hizli, logo)
+    return dict(sn=sn, W=W, H=H, sahne=len(plan), plan=[dict(yol=s["k"]["yol"], bolum=s["bolum"], t=s["t"], soz=s["soz"]) for s in plan]), notlar
+
+
+def onizle(p, r, tur, onbellek, hedef, bildir):
+    tmp = Path(tempfile.mkdtemp(prefix="meistercut_"))
+    try:
+        bl, n1 = hazirlik(p, r, onbellek, bildir, 0, .1)
+        havuz = _havuz(r, [(k["ornek"], k["duz"]) for _, l in bl for k in l])
+        o, n2 = bir_film(p, bl, r, tur, hedef, tmp, havuz, lambda q: bildir("Önizleme hazırlanıyor", .1 + .9 * q, f"%{int(q * 100)}"), True)
+        return {**o, "notlar": n1 + n2}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def teslim(p, r, onbellek, bildir):
+    """Tek tuş: düğün filmi, Instagram klibi, hikâye ve düzenlenmiş fotoğraflar."""
+    kok = Path(p["klasor"]).resolve(); s = tara(kok); notlar = []; c = r["cikti"]
     iz = {f: (os.path.getsize(f), os.path.getmtime(f)) for f in s["foto"] + s["video"]}
     i = 1
     while (cik := kok.parent / f"{kok.name} - TESLIM{'' if i == 1 else f' {i}'}").exists():
@@ -412,156 +419,54 @@ def teslim(klasor, isim, tarih, muzikler, r, bildir):
         cik.mkdir()
     except OSError:
         raise Hata(f"Buraya yazma izni yok: {kok.parent}. Çekim klasörünü başka bir yere taşıyıp yeniden dene.")
-    c = r["cikti"]
-    tmp = Path(tempfile.mkdtemp(prefix="meistercut_"))
-    ozet = dict(klasor=str(cik), foto=0, dosyalar=[])
+    tmp = Path(tempfile.mkdtemp(prefix="meistercut_")); ozet = dict(klasor=str(cik), foto=0, dosyalar=[])
     try:
-        klip = []
-        film = (c["film"] or c["klip"] or c["tek"]) and s["video"]
-        for j, y in enumerate(s["video"] if film else []):
-            bildir("Videolar inceleniyor", (j + 1) / len(s["video"]) * .15, f"{j + 1}/{len(s['video'])}  {Path(y).name}")
-            try:
-                b = bilgi(y)
-                if not b["video"] or b["sure"] < .6:
-                    raise Hata("çok kısa ya da okunamıyor")
-                b["tur"] = "video"; klip.append(incele(b))
-            except Hata as e:
-                notlar.append(f"{Path(y).name} atlandı: {str(e)[:120]}")
-        bildir("Renkler hazırlanıyor", .15, "")
+        bl, n1 = hazirlik(p, r, onbellek, bildir, 0, .05); notlar += n1
+        klip = [k for _, l in bl for k in l if k["tur"] == "video"]; turler = [t for t in TUR if c[t] and any(l for _, l in bl)]
         ornek = foto_ornekleri(s["foto"]) if r.get("ornek_renk") else []
         havuz = _havuz(r, ornek + [(k["ornek"], k["duz"]) for k in klip])
-        p0, p1 = .16, (.45 if klip else .8 if (c["film"] or c["klip"]) and s["foto"] else 1.0)
-        if c["foto"] and s["foto"]:
-            (cik / "Fotoğraflar").mkdir(); (cik / "Instagram" / "Fotoğraflar").mkdir(parents=True)
+        agir = {"film": 6, "klip": 2, "hikaye": 1}; pay = {t: agir[t] for t in turler}
+        if c["foto"] and s["foto"]: pay["foto"] = max(1, min(6, len(s["foto"]) / 60))
+        if c["tek"] and klip: pay["tek"] = 4
+        u, birim = .05, .95 / max(1, sum(pay.values()))
+        for t in turler:
+            ad, dosya = TUR[t]; hd = cik / dosya; hd.parent.mkdir(exist_ok=True)
+            o, n2 = bir_film(p, bl, r, t, hd, tmp, havuz, lambda q, u=u, t=t, ad=ad: bildir(f"{ad} hazırlanıyor", u + birim * pay[t] * q, f"%{int(q * 100)}"))
+            notlar += n2; u += birim * pay[t]
+            ozet["dosyalar"].append(f"{ad}: {int(o['sn'] // 60)}:{int(o['sn'] % 60):02d}, {o['W']}×{o['H']}, {o['sahne']} sahne")
+        if "foto" in pay:
+            (cik / "Fotoğraflar").mkdir(); (cik / "Instagram" / "Fotoğraflar").mkdir(parents=True, exist_ok=True)
             for j, y in enumerate(s["foto"]):
-                bildir("Fotoğraflar düzenleniyor", p0 + (p1 - p0) * j / len(s["foto"]), f"{j + 1}/{len(s['foto'])}  {Path(y).name}")
-                if iptal.is_set():
-                    raise Iptal()
+                bildir("Fotoğraflar düzenleniyor", u + birim * pay["foto"] * j / len(s["foto"]), f"{j + 1}/{len(s['foto'])}  {Path(y).name}")
                 try:
                     a, ex = foto.oku(y); a = foto.isle(a, r, tmp, havuz)
-                    g = Path(y).relative_to(kok).with_suffix(".jpg")
-                    hd = cik / "Fotoğraflar" / g; n = 2
+                    g = Path(y).relative_to(kok).with_suffix(".jpg"); hd = cik / "Fotoğraflar" / g; n = 2
                     while hd.exists():
                         hd = hd.with_name(f"{g.stem}_{n}.jpg"); n += 1
-                    hd.parent.mkdir(parents=True, exist_ok=True)
-                    foto.kaydet(a, hd, ex)
+                    hd.parent.mkdir(parents=True, exist_ok=True); foto.kaydet(a, hd, ex)
                     foto.kaydet(foto.instagram(a), cik / "Instagram" / "Fotoğraflar" / ("_".join(hd.relative_to(cik / "Fotoğraflar").parts)), kalite=95)
                     ozet["foto"] += 1
                 except Iptal:
                     raise
                 except Exception as e:
                     notlar.append(f"{Path(y).name} atlandı: {str(e)[:120]}")
-        isler = [x for x in ("film", "klip") if c[x]]
-        if isler and (klip or len(s["foto"]) >= 3):
-            sozluk = {}
-            for k in klip:
-                sozluk[k["yol"]] = k
-            fotolar = []
-            if r["filmde_foto"] or len(klip) < 8:
-                for y in s["foto"][:: max(1, math.ceil(len(s["foto"]) / 40))]:
-                    try:
-                        a, _ = foto.oku(y)
-                    except Exception:
-                        continue
-                    q = cv2.resize(a, None, fx=(z := min(1, 640 / max(a.shape))), fy=z, interpolation=cv2.INTER_AREA)
-                    q = q if q.dtype == np.uint8 else (q >> 8).astype(np.uint8)
-                    fotolar.append(dict(tur="foto", yol=y, w=a.shape[1], h=a.shape[0], yuz=foto.yuzler(q), duz=renk.dengele(q), zaman=""))
-            # Sıra: önce yazılan akış, sonra çekim saati (hepsinde varsa), sonra dosya adı
-            hep = klip + fotolar
-            zv = klip and all(k["zaman"] for k in klip) and len({k["zaman"] for k in klip}) > len(klip) * .6 and not fotolar
-            hep.sort(key=lambda k: (_akis_sira(k["yol"], kok, r["akis"]), k["zaman"] if zv else "", [int(p) if p.isdigit() else sade(p) for p in re.split(r"(\d+)", str(Path(k["yol"]).relative_to(kok)))]))
-            for j, k in enumerate(hep):
-                k["sira"] = j
-            if r["akis"]:
-                yok = [a for j, a in enumerate(r["akis"]) if not any(_akis_sira(k["yol"], kok, r["akis"]) == j for k in hep)]
-                if yok:
-                    notlar.append("Akışta yazılan şu bölümler için aynı adlı klasör/dosya bulunamadı: " + ", ".join(yok))
-            klip = [k for k in hep if k["tur"] == "video"]; fotolar = [k for k in hep if k["tur"] == "foto"]
-            bildir("Müziğin ritmi bulunuyor", p1, "")
-            vur = ritim.vuruslar(muz[0]) if muz else []
-            if not muz:
-                notlar.append("Müzik seçilmedi; filmde yalnızca çekimin kendi sesi var.")
-            fpsler = [round(k["fps"], 3) for k in klip] or [25.0]
-            fps = max(set(fpsler), key=fpsler.count)
-            while fps > 31:   # 50/60 kare çekim, akıcı ağır çekim için 25/30'a iner
-                fps /= 2
-            fps = {23.98: 24000 / 1001, 23.976: 24000 / 1001, 29.97: 30000 / 1001}.get(round(fps, 3), fps)
-            if r["agir"] and klip and not any(k["fps"] >= fps * 1.6 for k in klip):
-                notlar.append("Ağır çekim uygulanmadı: görüntüler 50/60 kare çekilmemiş, yavaşlatmak takılma yapardı.")
-            top = sum(k["sure"] for k in klip)
-            for j, x in enumerate(isler):
-                dikey = x == "klip"
-                if dikey:
-                    W, H = 1080, 1920
-                    hedef, sahne = r["klip_sn"], float(np.clip(r["sahne"] * .6, 1.1, 3))
-                    if any(k["h"] < 1600 and k["w"] > k["h"] for k in klip):
-                        notlar.append("Dikey klip: 4K olmayan yatay videolar dikeye kırpılırken büyütülür, bu yüzden biraz yumuşar. 4K çekim en iyi sonucu verir.")
-                else:
-                    ya = [(k["w"], k["h"]) for k in klip if k["w"] > k["h"]]
-                    hh = max(set(b for _, b in ya), key=[b for _, b in ya].count) if ya else 1080
-                    H = 2160 if hh >= 2000 else 1440 if hh >= 1440 else 1080; W = H * 16 // 9
-                    sahne = r["sahne"]
-                    hedef = r["film_sn"] or min(240, max(30, top * .6 if klip else len(fotolar) * sahne))
-                yv = r["yazi"] and bool(isim or tarih or r["acilis"] or r["kapanis"])
-                plan, T = planla(klip, fotolar, r, hedef, sahne, vur, fps, dikey, yv)
-                ad = "Instagram klibi" if dikey else "Uzun film"
-                hd = (cik / "Instagram" / "Klip (dikey).mp4") if dikey else cik / "Film (yatay).mp4"
-                hd.parent.mkdir(exist_ok=True)
-                u0 = p1 + (1 - p1) * (.85 if c["tek"] else 1) * (0 if j == 0 else .7); u1 = p1 + (1 - p1) * (.85 if c["tek"] else 1) * (1 if j == len(isler) - 1 else .7)
-                bildir(f"{ad} hazırlanıyor", u0, f"{len(plan)} sahne")
-                sn = filmi_yap(plan, T, r, W, H, fps, muz, isim, tarih, hd, tmp, havuz, lambda q, ad=ad, n=len(plan): bildir(f"{ad} hazırlanıyor", u0 + (u1 - u0) * q, f"{n} sahne, %{int(q * 100)}"))
-                ozet["dosyalar"].append(f"{hd.relative_to(cik)} ({int(sn // 60)}:{int(sn % 60):02d}, {W}×{H})")
-                if sn < hedef * .8:
-                    notlar.append(f"{ad} istenenden kısa oldu ({int(sn)} sn): klasörde daha fazlası için yeterli görüntü yok, aynı anlar tekrar edilmedi.")
-        elif isler:
-            notlar.append("Film yapılmadı: video yok ve en az 3 fotoğraf gerekiyor.")
-        if c["tek"] and klip:
+            u += birim * pay["foto"]
+        if "tek" in pay:
             (cik / "Videolar").mkdir()
             for j, k in enumerate(klip):
-                bildir("Videolar tek tek düzenleniyor", .92 + .07 * j / len(klip), f"{j + 1}/{len(klip)}  {Path(k['yol']).name}")
-                hd = cik / "Videolar" / ("_".join(Path(k["yol"]).relative_to(kok).with_suffix(".mp4").parts))
-                tek_video(k, r, hd, tmp, havuz)
-            ozet["dosyalar"].append(f"Videolar ({len(klip)} adet)")
-        if any((os.path.getsize(f), os.path.getmtime(f)) != v for f, v in iz.items()):
+                bildir("Videolar tek tek düzenleniyor", u + birim * pay["tek"] * j / len(klip), f"{j + 1}/{len(klip)}  {Path(k['yol']).name}")
+                tek_video({**k, "duz": k.get("duz_e") or k["duz"]}, r, cik / "Videolar" / ("_".join(Path(k["yol"]).relative_to(kok).with_suffix(".mp4").parts)), tmp, havuz)
+            ozet["dosyalar"].append(f"Tek tek videolar: {len(klip)} adet")
+        if any(not os.path.exists(f) or (os.path.getsize(f), os.path.getmtime(f)) != v for f, v in iz.items()):
             notlar.append("DİKKAT: Çalışma sırasında kaynak klasördeki bazı dosyalar değişti.")
         ozet["notlar"] = list(dict.fromkeys(notlar))
         return ozet
     except BaseException:
-        if not any(cik.rglob("*.*")):
+        if not any(x.is_file() for x in cik.rglob("*")):
             shutil.rmtree(cik, ignore_errors=True)
         raise
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-
-
-def onizleme(klasor, r, adet=3):
-    """Klasörden birkaç kare: önce / sonra (tam dosya yazılmaz)."""
-    s = tara(klasor); son = []; tmp = tempfile.mkdtemp(prefix="meistercut_")
-    try:
-        fv = s["foto"]; vv = s["video"]
-        nv = min(len(vv), adet - min(len(fv), 2)); nf = min(len(fv), adet - nv)
-        kaynak = [(fv[int((i + .5) * len(fv) / nf)], None) for i in range(nf)]
-        for i in range(nv):
-            b = bilgi(vv[int((i + .5) * len(vv) / nv)])
-            if b["video"]:
-                kaynak.append((b["yol"], b))
-        kare = []
-        for y, b in kaynak:
-            if b:
-                a = kareler(b, 1, min(960, b["w"] // 2 * 2), b["sure"] * .4, 1.5)
-                if not len(a): continue
-                a = a[0]
-            else:
-                a, _ = foto.oku(y); o = min(1, 960 / max(a.shape))
-                a = cv2.resize(a, None, fx=o, fy=o, interpolation=cv2.INTER_AREA)
-                a = a if a.dtype == np.uint8 else (a >> 8).astype(np.uint8)
-            kare.append((y, a, renk.dengele(a)))
-        havuz = _havuz(r, foto_ornekleri(fv, 8) + [(a, d) for y, a, d in kare if y in vv]) if r.get("ornek_renk") else None
-        for y, a, d in kare:
-            son.append((Path(y).name, a, foto.isle(a, r, tmp, havuz, d)))
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    return son
 
 
 def renk_ornekleri(klasor, r, sira=0):

@@ -2,4 +2,7 @@ MeisterCut aşağıdaki açık kaynak parçaları kullanır:
 FFmpeg (GPL sürümü, ayrı program olarak çalıştırılır; kaynak kod: https://ffmpeg.org, derleme: https://www.gyan.dev/ffmpeg/builds/)
 OpenCV (Apache 2.0), NumPy (BSD), Pillow (MIT-CMU), rawpy (MIT) / LibRaw (LGPL 2.1),
 pillow-heif (BSD) / libheif (LGPL 3) ve içindeki kodlayıcılar (x265: GPL 2), imageio-ffmpeg (BSD), Python (PSF)
-Yazı tipleri: Great Vibes, Cormorant Garamond (SIL Open Font License 1.1; metinler fontlar klasöründe)
+Yazı tipleri: Great Vibes, Cormorant Garamond, Jost, Playfair Display, Hanken Grotesk (SIL Open Font License 1.1; metinler fontlar klasöründe)
+Yüz bulma modeli: YuNet (MIT, metin model klasöründe)
+Müzikler: CC0 1.0 (liste muzik klasöründe)
+Simgeler: Lucide (ISC, https://lucide.dev/license)
